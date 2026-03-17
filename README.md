@@ -1,6 +1,6 @@
 ### 1. Szczegółowa Semantyka Języka: Typy danych i Zmienne
 
-Język charakteryzuje się statycznym i silnym typowaniem - każda zmienna w momencie deklaracji musi mieć jawnie określony typ, a interpreter rygorystycznie pilnuje zgodności typów podczas przypisywania i wykonywania operacji. W celu zapewnienia większej elastyczności i zwiększenia wygody użytkownika zdefiniowana została zamknięta lista dozwolonych, niejawnych konwersji.
+Język charakteryzuje się statycznym i silnym typowaniem - każda zmienna w momencie deklaracji musi mieć jawnie określony typ, a interpreter rygorystycznie pilnuje zgodności typów podczas przypisywania i wykonywania operacji (jednak w celu zapewnienia większej elastyczności i zwiększenia wygody użytkownika zdefiniowana została zamknięta lista dozwolonych, niejawnych konwersji).
 
 #### 1.1. Wbudowane typy danych
 
@@ -33,3 +33,16 @@ Język operuje na 6 podstawowych typach danych:
 6. **`fileset`**
    * Reprezentuje kolekcję unikalnych obiektów typu `file` (nie dopuszcza duplikatów).
    * Posiada atrybut tylko do odczytu `.count` zwracający typ `int` (ilość plików w zbiorze).
+
+#### 1.2. Deklaracja, Inicjalizacja i Mutowalność
+* **Wymóg inicjalizacji:** Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji. Zapobiega to błędom semantycznym związanym z użyciem niezainicjowanej pamięci.
+    * *Poprawnie:* `int x = 5;`
+    * *Niepoprawnie (Błąd składniowy):* `int x;`
+* **Mutowalność:** Wszystkie zmienne w języku są w pełni mutowalne. Zmiennej można wielokrotnie przypisywać nową wartość, pod warunkiem zachowania zgodności typu.
+    * *Przykład:* 
+        ```
+        int counter = 0;
+        counter = counter + 1;      # Poprawne
+        counter = "one";            # Błąd semantyczny - niezgodność typów
+        ```
+
