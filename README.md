@@ -46,3 +46,31 @@ Język operuje na 6 podstawowych typach danych:
         counter = "one";            # Błąd semantyczny - niezgodność typów
         ```
 
+#### 1.3. Zasięg widoczności i przykrywanie zmiennych
+* **Zasięg blokowy:** Czas życia i widoczność zmiennej są ograniczone do bloku kodu, w którym została zadeklarowana. Blok kodu wyznaczają nawiasy klamrowe `{ }`. Zmienne deklarowane poza jakimkolwiek blokiem są zmiennymi globalnymi całego skryptu.
+    * *Przykład:*
+    ```
+    int x = 5;
+    {
+        int y = x - 2;              # Poprawne
+    }
+    y = 12;                         # Błąd semantyczny - użycie zmiennej poza blokiem kodu, w którym została zadeklarowana
+    ```
+* **Przykrywanie zmiennych:** Język pozwala na deklarację zmiennej o takiej samej nazwie w bloku wewnętrznym, jaka istnieje już w bloku zewnętrznym.
+    * Wewnątrz zagnieżdżonego bloku wszystkie odwołania do tej nazwy dotyczą **nowej** zmiennej (lokalnej dla tego bloku)
+    * Po wyjściu z bloku wewnętrznego, oryginalna zmienna z bloku zewnętrznego odzyskuje swoją widoczność ze swoją niezmienioną wartością
+    * *Przykład*
+    ```
+    int a = 10;
+    if (a == 10) {
+        int a = 20;                 # Przykrycie zmiennej
+        print(to_string(a));        # Wypisane zostanie 20, czyli wartość zmiennej wewnętrznej
+    }
+    print(to_string(a));            # Wypisane zostanie 10, czyli wartość zmiennej zewnętrznej
+    ```
+
+#### 1.4. Komentarze
+Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny całkowicie ignoruje wszystkie znaki znajdujące się po `#`, aż do napotkania znaku nowej linii, nie przekazując ich do analizatora składniowego
+
+
+
