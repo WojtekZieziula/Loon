@@ -1,4 +1,4 @@
-### 1. Szczegółowa Semantyka Języka: Typy danych i Zmienne
+### 1. Typy danych i Zmienne
 
 Język charakteryzuje się statycznym i silnym typowaniem - każda zmienna w momencie deklaracji musi mieć jawnie określony typ, a interpreter rygorystycznie pilnuje zgodności typów podczas przypisywania i wykonywania operacji (jednak w celu zapewnienia większej elastyczności i zwiększenia wygody użytkownika zdefiniowana została zamknięta lista dozwolonych, niejawnych konwersji).
 
@@ -15,8 +15,11 @@ Język operuje na 6 podstawowych typach danych:
    * **Rzutowanie niejawne:** Język dopuszcza bezpieczną promocję typu `int` na `float` w wyrażeniach arytmetycznych (np. dodanie `int + float` zwróci `float`).
 
 3. **`bool`** 
-   * Przyjmuje wyłącznie wartości `true` lub `false`. Wykorzystywana jako warunek w instrukcjach sterujących (`if`, `while`). 
-   * **Rzutowanie niejawne:** Dla wygody programisty język dopuszcza niejawne rzutowanie typów liczbowych (`int`, `float`) na `bool` wewnątrz warunków instrukcji `if` oraz `while`. Wartość `0` (lub `0.0`) ewaluuje do `false`, a każda inna do `true`.
+   * Przyjmuje wyłącznie wartości `true` lub `false`.
+   * **Rzutowanie niejawne:** Dla wygody programisty język dopuszcza niejawne rzutowanie (koercję) wewnątrz warunków instrukcji `if` oraz `while`:
+      * Typy liczbowe (`int`, `float`) - wartość `0` (lub `0.0`) ewaluuje do `false`, każda inna do `true`.
+      * Typ `string` - pusty ciąg znaków `""` ewaluuje do `false`, każdy inny do `true`.
+      * Typ `fileset` - pusty zbiór (`.count == 0`) ewaluuje do `false`, zbiór posiadający elementy do `true`.
 
 4. **`string`**
    * Ograniczony obustronnie cudzysłowem, np. `"text"`.
@@ -49,28 +52,69 @@ Język operuje na 6 podstawowych typach danych:
 #### 1.3. Zasięg widoczności i przykrywanie zmiennych
 * **Zasięg blokowy:** Czas życia i widoczność zmiennej są ograniczone do bloku kodu, w którym została zadeklarowana. Blok kodu wyznaczają nawiasy klamrowe `{ }`. Zmienne deklarowane poza jakimkolwiek blokiem są zmiennymi globalnymi całego skryptu.
     * *Przykład:*
-    ```
-    int x = 5;
-    {
-        int y = x - 2;              # Poprawne
-    }
-    y = 12;                         # Błąd semantyczny - użycie zmiennej poza blokiem kodu, w którym została zadeklarowana
-    ```
+        ```
+        int x = 5;
+        {
+            int y = x - 2;              # Poprawne
+        }
+        y = 12;                         # Błąd semantyczny - użycie zmiennej poza blokiem kodu, w którym została zadeklarowana
+        ```
 * **Przykrywanie zmiennych:** Język pozwala na deklarację zmiennej o takiej samej nazwie w bloku wewnętrznym, jaka istnieje już w bloku zewnętrznym.
     * Wewnątrz zagnieżdżonego bloku wszystkie odwołania do tej nazwy dotyczą **nowej** zmiennej (lokalnej dla tego bloku)
     * Po wyjściu z bloku wewnętrznego, oryginalna zmienna z bloku zewnętrznego odzyskuje swoją widoczność ze swoją niezmienioną wartością
     * *Przykład*
-    ```
-    int a = 10;
-    if (a == 10) {
-        int a = 20;                 # Przykrycie zmiennej
-        print(to_string(a));        # Wypisane zostanie 20, czyli wartość zmiennej wewnętrznej
-    }
-    print(to_string(a));            # Wypisane zostanie 10, czyli wartość zmiennej zewnętrznej
-    ```
+        ```
+        int a = 10;
+        if (a == 10) {
+            int a = 20;                 # Przykrycie zmiennej
+            print(to_string(a));        # Wypisane zostanie 20, czyli wartość zmiennej wewnętrznej
+        }
+        print(to_string(a));            # Wypisane zostanie 10, czyli wartość zmiennej zewnętrznej
+        ```
 
 #### 1.4. Komentarze
 Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny całkowicie ignoruje wszystkie znaki znajdujące się po `#`, aż do napotkania znaku nowej linii, nie przekazując ich do analizatora składniowego
+
+
+### 2. Operatory i Tabela Konwersji Typów
+
+Język definiuje z góry określone, dopuszczalne kombinacje typów dla operatorów wieloargumentowych. Każda próba użycia operatora dla kombinacji typów niewymienionej w poniższej tabeli skutkuje błędem semantycznym (np. próba dodania `file + int`)
+
+#### 2.1. Tabela operatorów dwuargumentowych
+
+| Lewy operand | Operator(y) | Prawy operand | Typ wynikowy | Opis działania |
+| :--- | :---: | :--- | :--- | :--- |
+| `int` | `+`, `-`, `*`, `/` | `int` | `int` | Standardowa arytmetyka całkowitoliczbowa. Dzielenie przez 0 rzuca błąd. |
+| `float` | `+`, `-`, `*`, `/` | `float` | `float` | Arytmetyka zmiennoprzecinkowa. Dzielenie przez 0.0 rzuca błąd. |
+| `int` | `+`, `-`, `*`, `/` | `float` | `float` | Niejawna promocja lewego operandu (`int`) do `float`. |
+| `float` | `+`, `-`, `*`, `/` | `int` | `float` | Niejawna promocja prawego operandu (`int`) do `float`. |
+| `int`, `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int`, `float` | `bool` | Porównanie wartości. Jeśli typy są mieszane, następuje promocja `int` do `float`. |
+| `bool` | `&&`, `\|\|` | `bool` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. |
+| `string` | `+` | `string` | `string` | Konkatenacja  dwóch ciągów znaków. |
+| `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
+| `fileset` | `+` | `fileset` | `fileset` | Suma zbiorów (łączy dwie kolekcje plików, ignorując duplikaty). |
+| `fileset` | `-` | `fileset` | `fileset` | Różnica zbiorów (zwraca pliki z lewego zbioru, których nie ma w prawym). |
+| `fileset` | `+` | `file` | `fileset` | Dodaje pojedynczy plik do zbioru (jeśli jeszcze w nim nie istnieje). |
+| `file` | `+` | `fileset` | `fileset` | Dodaje pojedynczy plik do zbioru (przemienność operatora `+`). |
+| `fileset` | `-` | `file` | `fileset` | Usuwa wskazany plik ze zbioru (jeśli w nim istnieje). |
+
+#### 2.2. Operatory jednoargumentowe
+* `-` (Negacja arytmetyczna): Dostępna dla typów `int` oraz `float`.
+* `!` (Negacja logiczna): Dostępna dla typu `bool`. Zamienia `true` na `false` i odwrotnie.
+
+#### 2.3. Rzutowanie Jawne
+Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Jeśli konwersja ze `string` na typ liczbowy się nie powiedzie (np. podano nieliczbowy ciąg znaków), interpreter zgłosi błąd czasu wykonania (Runtime Error).
+* `to_string(argument)` – konwertuje `int`, `float` lub `bool` na reprezentację tekstową (`string`).
+* `to_int(argument)` – konwertuje:
+    * `float` na `int` (odcięcie części ułamkowej, bez zaokrąglania).
+    * `string` na `int` (jeśli ciąg znaków zawiera poprawną liczbę całkowitą).
+* `to_float(argument)` – konwertuje:
+    * `string` na `float` (jeśli ciąg znaków reprezentuje poprawną liczbę, np. `"3.14"`).
+    * `int` na `float` (dodaje część ułamkową `.0`, co jest kluczowe np. do wymuszenia precyzyjnego dzielenia zmiennoprzecinkowego na zmiennych całkowitoliczbowych).
+* `to_bool(argument)` – konwertuje:
+    * `int` oraz `float` na `bool` (wartości `0` i `0.0` ewaluują do `false`, każda inna wartość do `true`).
+    * `string` na `bool` (pusty ciąg znaków `""` to `false`, każdy inny tekst to `true`).
+    * `fileset` na `bool` (pusty zbiór plików, czyli `.count == 0`, to `false`, zbiór zawierający minimum jeden plik to `true`).
 
 
 
