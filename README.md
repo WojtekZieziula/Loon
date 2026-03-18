@@ -117,4 +117,46 @@ Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Je
     * `fileset` na `bool` (pusty zbiór plików, czyli `.count == 0`, to `false`, zbiór zawierający minimum jeden plik to `true`).
 
 
+### 3. Funkcje
+
+Język pozwala na definiowanie własnych podprogramów w postaci funkcji. Ze względu na silne i statyczne typowanie, każda funkcja musi jawnie określać typy przyjmowanych argumentów oraz typ zwracanej wartości (lub typ `void`, jeśli nie zwraca żadnej wartości).
+
+#### 3.1. Deklaracja i wywoływanie
+Definicja funkcji rozpoczyna się od słowa kluczowego `func`, po którym następuje unikalna nazwa funkcji, lista parametrów w nawiasach okrągłych oraz typ zwracany poprzedzony znakiem strzałki `->`. Ciało funkcji znajduje się w nawiasach klamrowych. Funkcja niebędąca typu `void` musi zakończyć się instrukcją `return` zwracającą wartość zgodną z deklaracją.
+* *Przykład:*
+    ```
+    func sum(int a, int b) -> int {
+        int result = a + b;
+        return result;
+    }
+    
+    int calculations = sum(5, 10);
+    ```
+
+#### 3.2. Przekazywanie argumentów
+Ze względu na optymalizację pamięci oraz bezpieczeństwo danych, język różnicuje sposób przekazywania argumentów do funkcji w zależności od ich typu:
+* **Przekazywanie przez wartość (Kopia):** Typy proste (`int`, `float`, `bool`, `string`) są zawsze kopiowane. Modyfikacja argumentu wewnątrz funkcji nie wpływa na zmienną oryginalną znajdującą się w zasięgu wywołującym.
+* **Przekazywanie przez referencję:** Zmienne typu `fileset` oraz `file` są przekazywane przez referencję. Kopiowany jest jedynie wskaźnik do kolekcji, co zapobiega kosztownemu kopiowaniu dużych zbiorów plików w pamięci. Zmodyfikowanie (np. dodanie lub usunięcie pliku) argumentu typu `fileset` wewnątrz funkcji wpłynie na oryginalny zbiór.
+
+### 3.3. Rekurencja
+Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). 
+Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania skryptu i zgłoszeniem błędu czasu wykonania (Recursion Depth Exceeded).
+
+#### 3.4. Brak przeciążania i parametry domyślne
+Język **nie** wspiera przeciążania funkcji. W danym skrypcie nazwa funkcji musi być unikalna. Analizator semantyczny potraktuje próbę stworzenia dwóch funkcji o tej samej nazwie jako błąd.
+
+Aby jednak zrekompensować ten brak i zapewnić elastyczność, język obsługuje **argumenty opcjonalne z wartościami domyślnymi**.
+* Parametry opcjonalne muszą znajdować się na samym końcu listy argumentów w definicji funkcji. 
+* Jeśli podczas wywołania funkcji programista pominie argument opcjonalny, interpreter automatycznie podstawi jego domyślną wartość.
+* *Przykład:*
+    ```
+    func scan(string path, bool count_hidden_files = false) -> fileset {
+        # Ciało funkcji
+    }
+    
+    # Poprawne wywołania tej samej funkcji:
+    fileset f1 = scan("C:/");         # Użyje count_hidden_files = false
+    fileset f2 = scan("D:/", true);   # Jawnie nadpisze wartość na true
+    ```
+
 
