@@ -7,34 +7,35 @@ Język charakteryzuje się statycznym i silnym typowaniem - każda zmienna w mom
 Język operuje na 6 podstawowych typach danych:
 
 1. **`int`** 
-   * Reprezentuje 64-bitową liczbę całkowitą ze znakiem (zakres od -9 223 372 036 854 775 808 do 9 223 372 036 854 775 807). 
+   * Reprezentuje 64-bitową liczbę całkowitą ze znakiem (zakres od `-9 223 372 036 854 775 808` do `9 223 372 036 854 775 807`). 
    * Próba przypisania wartości przekraczającej ten zakres lub wynik operacji arytmetycznej przekraczający ten zakres skutkuje zgłoszeniem błędu semantycznego (Overflow) i przerwaniem wykonywania programu.
 
 2. **`float`** 
-   * Reprezentuje 64-bitową liczbę zmiennoprzecinkową podwójnej precyzji (zgodnie ze standardem IEEE 754, zakres od ok. ±2.23e-308 do ±1.80e+308). 
+   * Reprezentuje 64-bitową liczbę zmiennoprzecinkową podwójnej precyzji (zgodnie ze standardem IEEE 754, zakres od ok. `±2.23e-308` do `±1.80e+308`). 
    * **Rzutowanie niejawne:** Język dopuszcza bezpieczną promocję typu `int` na `float` w wyrażeniach arytmetycznych (np. dodanie `int + float` zwróci `float`).
 
 3. **`bool`** 
    * Przyjmuje wyłącznie wartości `true` lub `false`.
-   * **Rzutowanie niejawne:** Dla wygody programisty język dopuszcza niejawne rzutowanie (koercję) wewnątrz warunków instrukcji `if` oraz `while`:
+   * **Rzutowanie niejawne:** Dla wygody programisty język dopuszcza niejawne rzutowanie wewnątrz warunków instrukcji `if` oraz `while`:
       * Typy liczbowe (`int`, `float`) - wartość `0` (lub `0.0`) ewaluuje do `false`, każda inna do `true`.
       * Typ `string` - pusty ciąg znaków `""` ewaluuje do `false`, każdy inny do `true`.
-      * Typ `fileset` - pusty zbiór (`.count == 0`) ewaluuje do `false`, zbiór posiadający elementy do `true`.
+      * Typ `Fileset` - pusty zbiór (`.count == 0`) ewaluuje do `false`, zbiór posiadający elementy do `true`.
 
 4. **`string`**
    * Ograniczony obustronnie cudzysłowem, np. `"text"`.
    * Może zawierać dowolne znaki. Wspiera znaki ucieczki: `\n`, `\t`, `\"` oraz `\\`. Wystąpienie niezamkniętego cudzysłowu do końca linii kodu generuje błąd leksykalny.
 
-5. **`file`**
+5. **`File`**
    * Reprezentuje pojedynczy plik w systemie. Posiada właściwości tylko do odczytu:
       * `.name` -> zwraca typ `string` (sama nazwa bazowa pliku, bez rozszerzenia).
       * `.ext` -> zwraca typ `string` (samo rozszerzenie pliku wraz z kropką, np. `".pdf"`).
       * `.fullname` -> zwraca typ `string` (pełna nazwa pliku z rozszerzeniem, np. `"raport.pdf"`).
       * `.path` -> zwraca typ `string` (pełna, bezwzględna ścieżka dostępu do pliku w systemie operacyjnym).
       * `.size` -> zwraca typ `int` (rozmiar w bajtach).
+      * `.is_dir` -> zwraca typ `bool` (wartość `true` jeśli obiekt jest katalogiem, `false` jeśli zwykłym plikiem).
 
-6. **`fileset`**
-   * Reprezentuje kolekcję unikalnych obiektów typu `file` (nie dopuszcza duplikatów).
+6. **`Fileset`**
+   * Reprezentuje kolekcję unikalnych obiektów typu `File` (nie dopuszcza duplikatów).
    * Posiada atrybut tylko do odczytu `.count` zwracający typ `int` (ilość plików w zbiorze).
 
 #### 1.2. Deklaracja, Inicjalizacja i Mutowalność
@@ -73,12 +74,13 @@ Język operuje na 6 podstawowych typach danych:
         ```
 
 #### 1.4. Komentarze
-Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny całkowicie ignoruje wszystkie znaki znajdujące się po `#`, aż do napotkania znaku nowej linii, nie przekazując ich do analizatora składniowego
+Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny całkowicie ignoruje wszystkie znaki znajdujące się po `#`, aż do napotkania znaku nowej linii, nie przekazując ich do analizatora składniowego.
 
+---
 
 ### 2. Operatory i Tabela Konwersji Typów
 
-Język definiuje z góry określone, dopuszczalne kombinacje typów dla operatorów wieloargumentowych. Każda próba użycia operatora dla kombinacji typów niewymienionej w poniższej tabeli skutkuje błędem semantycznym (np. próba dodania `file + int`)
+Język definiuje z góry określone, dopuszczalne kombinacje typów dla operatorów wieloargumentowych. Każda próba użycia operatora dla kombinacji typów niewymienionej w poniższej tabeli skutkuje błędem semantycznym (np. próba dodania `File + int`).
 
 #### 2.1. Tabela operatorów dwuargumentowych
 
@@ -92,11 +94,11 @@ Język definiuje z góry określone, dopuszczalne kombinacje typów dla operator
 | `bool` | `&&`, `\|\|` | `bool` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. |
 | `string` | `+` | `string` | `string` | Konkatenacja  dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
-| `fileset` | `+` | `fileset` | `fileset` | Suma zbiorów (łączy dwie kolekcje plików, ignorując duplikaty). |
-| `fileset` | `-` | `fileset` | `fileset` | Różnica zbiorów (zwraca pliki z lewego zbioru, których nie ma w prawym). |
-| `fileset` | `+` | `file` | `fileset` | Dodaje pojedynczy plik do zbioru (jeśli jeszcze w nim nie istnieje). |
-| `file` | `+` | `fileset` | `fileset` | Dodaje pojedynczy plik do zbioru (przemienność operatora `+`). |
-| `fileset` | `-` | `file` | `fileset` | Usuwa wskazany plik ze zbioru (jeśli w nim istnieje). |
+| `Fileset` | `+` | `Fileset` | `Fileset` | Suma zbiorów (łączy dwie kolekcje plików, ignorując duplikaty). |
+| `Fileset` | `-` | `Fileset` | `Fileset` | Różnica zbiorów (zwraca pliki z lewego zbioru, których nie ma w prawym). |
+| `Fileset` | `+` | `File` | `Fileset` | Dodaje pojedynczy plik do zbioru (jeśli jeszcze w nim nie istnieje). |
+| `File` | `+` | `Fileset` | `Fileset` | Dodaje pojedynczy plik do zbioru (przemienność operatora `+`). |
+| `Fileset` | `-` | `File` | `Fileset` | Usuwa wskazany plik ze zbioru (jeśli w nim istnieje). |
 
 #### 2.2. Operatory jednoargumentowe
 * `-` (Negacja arytmetyczna): Dostępna dla typów `int` oraz `float`.
@@ -114,8 +116,9 @@ Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Je
 * `to_bool(argument)` – konwertuje:
     * `int` oraz `float` na `bool` (wartości `0` i `0.0` ewaluują do `false`, każda inna wartość do `true`).
     * `string` na `bool` (pusty ciąg znaków `""` to `false`, każdy inny tekst to `true`).
-    * `fileset` na `bool` (pusty zbiór plików, czyli `.count == 0`, to `false`, zbiór zawierający minimum jeden plik to `true`).
+    * `Fileset` na `bool` (pusty zbiór plików, czyli `.count == 0`, to `false`, zbiór zawierający minimum jeden plik to `true`).
 
+---
 
 ### 3. Funkcje
 
@@ -136,13 +139,13 @@ Definicja funkcji rozpoczyna się od słowa kluczowego `func`, po którym nastę
 #### 3.2. Przekazywanie argumentów
 Ze względu na optymalizację pamięci oraz bezpieczeństwo danych, język różnicuje sposób przekazywania argumentów do funkcji w zależności od ich typu:
 * **Przekazywanie przez wartość (Kopia):** Typy proste (`int`, `float`, `bool`, `string`) są zawsze kopiowane. Modyfikacja argumentu wewnątrz funkcji nie wpływa na zmienną oryginalną znajdującą się w zasięgu wywołującym.
-* **Przekazywanie przez referencję:** Zmienne typu `fileset` oraz `file` są przekazywane przez referencję. Kopiowany jest jedynie wskaźnik do kolekcji, co zapobiega kosztownemu kopiowaniu dużych zbiorów plików w pamięci. Zmodyfikowanie (np. dodanie lub usunięcie pliku) argumentu typu `fileset` wewnątrz funkcji wpłynie na oryginalny zbiór.
+* **Przekazywanie przez referencję:** Zmienne typu `Fileset` oraz `File` są przekazywane przez referencję. Kopiowany jest jedynie wskaźnik do kolekcji, co zapobiega kosztownemu kopiowaniu dużych zbiorów plików w pamięci. Zmodyfikowanie (np. dodanie lub usunięcie pliku) argumentu typu `Fileset` wewnątrz funkcji wpłynie na oryginalny zbiór.
 
-### 3.3. Rekurencja
+#### 3.3. Rekurencja
 Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). 
 Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania skryptu i zgłoszeniem błędu czasu wykonania (Recursion Depth Exceeded).
 
-#### 3.4. Brak przeciążania i parametry domyślne
+#### 3.4. Przeciążanie i parametry domyślne
 Język **nie** wspiera przeciążania funkcji. W danym skrypcie nazwa funkcji musi być unikalna. Analizator semantyczny potraktuje próbę stworzenia dwóch funkcji o tej samej nazwie jako błąd.
 
 Aby jednak zrekompensować ten brak i zapewnić elastyczność, język obsługuje **argumenty opcjonalne z wartościami domyślnymi**.
@@ -150,13 +153,56 @@ Aby jednak zrekompensować ten brak i zapewnić elastyczność, język obsługuj
 * Jeśli podczas wywołania funkcji programista pominie argument opcjonalny, interpreter automatycznie podstawi jego domyślną wartość.
 * *Przykład:*
     ```
-    func scan(string path, bool count_hidden_files = false) -> fileset {
+    func scan(string path, bool count_hidden_files = false) -> Fileset {
         # Ciało funkcji
     }
     
     # Poprawne wywołania tej samej funkcji:
-    fileset f1 = scan("C:/");         # Użyje count_hidden_files = false
-    fileset f2 = scan("D:/", true);   # Jawnie nadpisze wartość na true
+    Fileset f1 = scan("/home/user/documents");         # Użyje count_hidden_files = false
+    Fileset f2 = scan("/home/user", true);             # Jawnie nadpisze wartość na true
     ```
 
+---
 
+### 4. Funkcje Wbudowane
+
+Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w interpreterze, które umożliwiają interakcję z systemem operacyjnym oraz zarządzanie plikami. Próba wywołania tych funkcji z niepoprawną ścieżką lub brakiem uprawnień systemu operacyjnego skutkuje błędem czasu wykonania (Runtime Error).
+
+#### 4.1. Operacje wejścia/wyjścia
+
+* `print(string message) -> void`
+    * Wypisuje podany ciąg znaków na standardowe wyjście (konsolę), dodając na końcu znak nowej linii.
+* `input(string prompt = "") -> string`
+    * Zatrzymuje wykonywanie skryptu i oczekuje na wprowadzenie tekstu przez użytkownika ze standardowego wejścia (aż do wciśnięcia klawisza Enter). 
+    * Opcjonalny parametr `prompt` pozwala na wyświetlenie ciągu znaków (np. `"Podaj ścieżkę: "`) przed oczekiwaniem na wpis.
+    * Funkcja zawsze zwraca wprowadzony ciąg znaków jako `string`. Aby wczytać liczbę, programista musi użyć jawnego rzutowania, np.: `int limit = to_int(input("Podaj limit plików: "));`
+
+#### 4.2. Skanowanie i Zarządzanie Zbiorem
+
+* `scan_dir(string path, int max_depth = 0) -> Fileset`
+    * Skanuje katalog pod podaną ścieżką `path` i zwraca obiekt `Fileset` zawierający reprezentację znalezionych w nim plików.
+    * Parametr opcjonalny `max_depth` określa maksymalną głębokość przeszukiwania podkatalogów:
+        * `0` (domyślnie): skanuje wyłącznie pliki bezpośrednio w podanej ścieżce (bez wchodzenia do podkatalogów).
+        * `> 0`: określa ile poziomów podkatalogów funkcja ma przeszukać (np. `1` oznacza wejście tylko jeden poziom w dół).
+        * `-1`: oznacza brak limitu głębokości (pełne, rekursywne przeszukanie całego drzewa katalogów).
+* `filter_dirs(Fileset target_set) -> Fileset`
+    * Zwraca nowy zbiór zawierający wyłącznie te obiekty ze zbioru źródłowego, które są katalogami (`.is_dir == true`).
+* `filter_by_name(Fileset target_set, string phrase) -> Fileset`
+    * Przyjmuje istniejący zbiór plików i zwraca nowy zbiór zawierający tylko te obiekty, których nazwa bazowa (`.name`) zawiera podaną frazę `phrase` (ignorując rozszerzenie).
+* `filter_by_ext(Fileset target_set, string extension) -> Fileset`
+    * Zwraca nowy zbiór zawierający wyłącznie obiekty, których rozszerzenie (`.ext`) jest dokładnie równe podanemu ciągowi znaków (np. `".pdf"`). Jeśli zbiór zawiera foldery (które nie mają rozszerzeń), zostaną one automatycznie odfiltrowane.
+* `filter_by_size(Fileset target_set, int min_bytes, int max_bytes = -1) -> Fileset`
+    * Zwraca zbiór plików, których rozmiar w bajtach jest większy bądź równy `min_bytes`. Jeśli podano `max_bytes` (wartość różna od `-1`), rozmiar musi być również mniejszy bądź równy tej wartości.
+
+#### 4.3. Fizyczne operacje na plikach
+
+* `copy_files(Fileset target_set, string destination_path) -> bool`
+    * Kopiuje wszystkie pliki ze zbioru `target_set` do fizycznego folderu wskazanego w `destination_path`. Jeśli folder docelowy nie istnieje, zostanie utworzony. Zwraca `true` w przypadku pełnego sukcesu, lub rzuca błędem, jeśli operacja się nie powiedzie.
+* `move_files(Fileset target_set, string destination_path) -> bool`
+    * Działa analogicznie do `copy_files`, ale po udanym skopiowaniu, fizycznie usuwa oryginalne pliki z ich źródłowych lokalizacji.
+* `delete_files(Fileset target_set) -> bool`
+    * Bezpowrotnie usuwa z dysku wszystkie pliki wchodzące w skład podanego zbioru `target_set`.
+* `create_dir(string path) -> bool`
+    * Tworzy nowy, pusty folder pod wskazaną ścieżką `path`. Jeśli ścieżka zawiera nieistniejące katalogi nadrzędne, zostaną one również utworzone (odpowiednik `mkdir -p` w systemach Unix). Zwraca `true` przy sukcesie.
+* `delete_dir(string path) -> bool`
+    * Bezpowrotnie usuwa folder pod wskazaną ścieżką wraz z całą jego zawartością.
