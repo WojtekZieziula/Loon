@@ -135,7 +135,7 @@ Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Je
     * `string` na `int` (jeśli ciąg znaków zawiera poprawną liczbę całkowitą).
 * `to_float(argument)` – konwertuje:
     * `string` na `float` (jeśli ciąg znaków reprezentuje poprawną liczbę, np. `"3.14"`).
-    * `int` na `float` (dodaje część ułamkową `.0`, co jest kluczowe np. do wymuszenia precyzyjnego dzielenia zmiennoprzecinkowego na zmiennych całkowitoliczbowych).
+    * `int` na `float` (dodaje część ułamkową `.0`).
 * `to_bool(argument)` – konwertuje:
     * `int` oraz `float` na `bool` (wartości `0` i `0.0` ewaluują do `false`, każda inna wartość do `true`).
     * `string` na `bool` (pusty ciąg znaków `""` to `false`, każdy inny tekst to `true`).
@@ -161,7 +161,7 @@ Definicja funkcji rozpoczyna się od słowa kluczowego `func`, po którym nastę
 
 #### 3.2. Przekazywanie argumentów
 Ze względu na optymalizację pamięci oraz bezpieczeństwo danych, język różnicuje sposób przekazywania argumentów do funkcji w zależności od ich typu:
-* **Przekazywanie przez wartość (Kopia):** Typy proste (`int`, `float`, `bool`, `string`) są zawsze kopiowane. Modyfikacja argumentu wewnątrz funkcji nie wpływa na zmienną oryginalną znajdującą się w zasięgu wywołującym.
+* **Przekazywanie przez wartość:** Typy proste (`int`, `float`, `bool`, `string`) są zawsze kopiowane. Modyfikacja argumentu wewnątrz funkcji nie wpływa na zmienną oryginalną znajdującą się w zasięgu wywołującym.
 * **Przekazywanie przez referencję:** Zmienne typu `Fileset` oraz `File` są przekazywane przez referencję. Kopiowany jest jedynie wskaźnik do kolekcji, co zapobiega kosztownemu kopiowaniu dużych zbiorów plików w pamięci. Zmodyfikowanie (np. dodanie lub usunięcie pliku) argumentu typu `Fileset` wewnątrz funkcji wpłynie na oryginalny zbiór.
 
 #### 3.3. Rekurencja
@@ -308,8 +308,8 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
         Fileset project_files = scan_dir("/home/user/project", -1);
         bool requires_cleanup = false;
         
-        foreach (File f in project_files) {
-            if (f.ext == ".tmp" || f.ext == ".bak") {
+        foreach (File file in project_files) {
+            if (file.ext == ".tmp" || file.ext == ".bak") {
                 requires_cleanup = true;
                 break;
             }
@@ -320,7 +320,7 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
         }
         ```
 
-* **`continue`**: Przerywa jedynie bieżącą iterację pętli i natychmiast wymusza przejście do następnej. W przypadku pętli `while` następuje ponowna ewaluacja warunku, a w pętli `foreach` – pobranie kolejnego elementu ze zbioru.
+* **`continue`**: Przerywa jedynie bieżącą iterację pętli i natychmiast wymusza przejście do następnej. W przypadku pętli `while` następuje ponowna ewaluacja warunku, a w pętli `foreach` - pobranie kolejnego elementu ze zbioru.
     * *Przykład:*
         ```
         Fileset items = scan_dir("/home/user/data", 0);
@@ -334,3 +334,63 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
             # ... 
         }
         ```
+
+#### 5.5. Blok `try/catch`
+Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania (Runtime Errors) bez przerywania działania całego skryptu. 
+* Jeśli wewnątrz bloku `try` wystąpi błąd (np. brak uprawnień do pliku lub dzielenie przez zero), wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do bloku `catch`. 
+* Blok `catch` wymaga zadeklarowania lokalnej zmiennej typu `string` (np. `catch (string err)`), do której interpreter automatycznie wstrzyknie treść komunikatu o błędzie. Zmienna ta jest widoczna tylko wewnątrz bloku `catch`.
+* Mechanizm `try/catch` przechwytuje **wyłącznie** błędy czasu wykonania. Błędy leksykalne, składniowe i semantyczne zawsze przerywają kompilację.
+
+* *Przykład*
+    ```
+    Fileset old_configs = scan_dir("/etc/app/config");
+
+    try {
+        print("Usuwanie starych konfiguracji...");
+        delete_files(old_configs);
+        print("Pliki zostały pomyślnie usunięte");
+    } catch (string err_msg) {
+        print("Operacja nie powiodła się, szczegóły błędu: " + err_msg);
+    }
+
+    # Dalszy kod programu
+
+    ```
+
+---
+
+### 6. Obsługa Błędów
+
+Proces analizy i wykonywania skryptu w języku został podzielony na fazy. Język stosuje strategię **akumulacji błędów** na etapach przed uruchomieniem programu, co pozwala na zwrócenie programiście listy kilku usterek w jednym przebiegu analizatora.
+
+* **Fazy analizy (Leksykalna, Składniowa, Semantyczna):** W przypadku napotkania błędu na tych etapach, interpreter loguje go, pomija kod do najbliższego bezpiecznego tokenu, np. klamry lub średnika i kontynuuje sprawdzanie reszty pliku. Aby uniknąć kaskadowego zalewu fałszywych błędów wynikających z jednej usterki, interpreter przerywa analizę po napotkaniu **10 błędów**. Skrypt, w którym wykryto choć jeden błąd w tych fazach, nie przejdzie do fazy wykonania.
+* **Faza wykonania:** Podczas fizycznego wykonywania skryptu każdy nieobsłużony przez blok `try catch` błąd natychmiastowo i bezwarunkowo przerywa działanie programu, aby uniknąć nieprzewidywalnego zachowania systemu plików.
+
+Komunikaty o błędach zgłaszane przez interpreter na standardowe wyjście (stderr) są ustandaryzowane i zawsze wskazują dokładną lokalizację problemu.
+
+#### 6.1. Błędy Leksykalne
+Wykrywane przez Lexer, gdy ciąg znaków nie pasuje do żadnego zdefiniowanego tokenu.
+* *Przykład błędu:* Niezamknięty cudzysłów.
+* *Przykładowy komunikat:* `[Lexical Error] Line 12, Column 15: Unclosed string literal.`
+
+#### 6.2. Błędy Składniowe
+Wykrywane przez Parser, gdy ułożenie tokenów narusza gramatykę EBNF języka.
+* *Przykład błędu:* Brakujący nawias zamykający w instrukcji `if`.
+* *Przykładowy komunikat:* `[Syntax Error] Line 4, Column 30: Expected ')', but found '{'.`
+
+#### 6.3. Błędy Semantyczne
+Wykrywane podczas budowania i analizy drzewa składniowego (AST). Składnia jest poprawna, ale kod narusza zasady logiki języka.
+* *Przykłady błędów:* Niezgodność typów w operacji dodawania, użycie niezadeklarowanej zmiennej, czy próba użycia instrukcji `break` poza pętlą.
+* *Przykładowe komunikaty:*
+  `[Semantic Error] Line 22, Column 5: Type mismatch. Cannot apply operator '+' to types 'Fileset' and 'int'.`
+  `[Semantic Error] Line 8, Column 1: Redefinition of built-in identifier 'print'.`
+  `[Semantic Error] Line 30, Column 9: 'break' statement must be inside a loop.`
+
+#### 6.4. Błędy Czasu Wykonania (Runtime Errors)
+Wykrywane w trakcie ewaluacji poprawnie skompilowanego drzewa AST. Są to jedyne błędy, które mogą zostać przechwycone przez instrukcję `try/catch`. Jeśli wystąpią poza blokiem `try`, przerywają działanie programu.
+* *Przykłady błędów:* Dzielenie przez zero, brak uprawnień do modyfikacji pliku, nieudane rzutowanie tekstowe.
+* *Przykładowe komunikaty:*
+  `[Runtime Error] Line 45: Division by zero.`
+  `[Runtime Error] Line 19: Operation failed. Insufficient permissions to delete directory '/root/config'.`
+  `[Runtime Error] Line 52: Invalid cast. Cannot convert string "abc" to int.`
+
