@@ -26,17 +26,27 @@ Język operuje na 6 podstawowych typach danych:
    * Może zawierać dowolne znaki. Wspiera znaki ucieczki: `\n`, `\t`, `\"` oraz `\\`. Wystąpienie niezamkniętego cudzysłowu do końca linii kodu generuje błąd leksykalny.
 
 5. **`File`**
-   * Reprezentuje pojedynczy plik w systemie. Posiada właściwości tylko do odczytu:
-      * `.name` -> zwraca typ `string` (sama nazwa bazowa pliku, bez rozszerzenia).
-      * `.ext` -> zwraca typ `string` (samo rozszerzenie pliku wraz z kropką, np. `".pdf"`).
+   * Reprezentuje pojedynczy plik lub katalog w systemie.   
+   
+   * **Obiekt jest plikiem**
+      * `.name` -> zwraca typ `string` (nazwa bazowa pliku, bez rozszerzenia, np. `"raport"`).
+      * `.ext` -> zwraca typ `string` (rozszerzenie pliku wraz z kropką, np. `".pdf"`).
       * `.fullname` -> zwraca typ `string` (pełna nazwa pliku z rozszerzeniem, np. `"raport.pdf"`).
-      * `.path` -> zwraca typ `string` (pełna, bezwzględna ścieżka dostępu do pliku w systemie operacyjnym).
-      * `.size` -> zwraca typ `int` (rozmiar w bajtach).
-      * `.is_dir` -> zwraca typ `bool` (wartość `true` jeśli obiekt jest katalogiem, `false` jeśli zwykłym plikiem).
+      * `.path` -> zwraca typ `string` (pełna, bezwzględna ścieżka dostępu do pliku).
+      * `.size` -> zwraca typ `int` (rozmiar pliku w bajtach).
+      * `.is_dir` -> zwraca typ `bool`, w tym wypadku będzie to wartość `false`
+
+   * **Obiekt jest katalogiem**
+      * `.name` -> zwraca typ `string` (nazwa katalogu, np. `"home"`).
+      * `.ext` -> zwraca typ `string` (zawsze zwraca pusty ciąg znaków `""`).
+      * `.fullname` -> zwraca typ `string` (zwraca dokładnie to samo co `.name`).
+      * `.path` -> zwraca typ `string` (pełna, bezwzględna ścieżka dostępu do katalogu).
+      * `.size` -> zwraca typ `int` (zawsze zwraca wartość `0`; w celu optymalizacji interpreter nie wylicza rekurencyjnie wagi całej zawartości folderu podczas skanowania).
+      * `.is_dir` -> zwraca typ `bool`, w tym wypadku będzie to wartość `true`
 
 6. **`Fileset`**
    * Reprezentuje kolekcję unikalnych obiektów typu `File` (nie dopuszcza duplikatów).
-   * Posiada atrybut tylko do odczytu `.count` zwracający typ `int` (ilość plików w zbiorze).
+   * Posiada atrybut tylko do odczytu `.count` zwracający typ `int` (ilość elementów w zbiorze).
 
 #### 1.2. Deklaracja, Inicjalizacja i Mutowalność
 * **Wymóg inicjalizacji:** Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji. Zapobiega to błędom semantycznym związanym z użyciem niezainicjowanej pamięci.
@@ -94,11 +104,11 @@ Język definiuje z góry określone, dopuszczalne kombinacje typów dla operator
 | `bool` | `&&`, `\|\|` | `bool` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. |
 | `string` | `+` | `string` | `string` | Konkatenacja  dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
-| `Fileset` | `+` | `Fileset` | `Fileset` | Suma zbiorów (łączy dwie kolekcje plików, ignorując duplikaty). |
+| `Fileset` | `+` | `Fileset` | `Fileset` | Suma zbiorów (łączy dwie kolekcje obiektów, ignorując duplikaty). |
 | `Fileset` | `-` | `Fileset` | `Fileset` | Różnica zbiorów (zwraca pliki z lewego zbioru, których nie ma w prawym). |
-| `Fileset` | `+` | `File` | `Fileset` | Dodaje pojedynczy plik do zbioru (jeśli jeszcze w nim nie istnieje). |
-| `File` | `+` | `Fileset` | `Fileset` | Dodaje pojedynczy plik do zbioru (przemienność operatora `+`). |
-| `Fileset` | `-` | `File` | `Fileset` | Usuwa wskazany plik ze zbioru (jeśli w nim istnieje). |
+| `Fileset` | `+` | `File` | `Fileset` | Dodaje pojedynczy obiekt do zbioru (jeśli jeszcze w nim nie istnieje). |
+| `File` | `+` | `Fileset` | `Fileset` | Dodaje pojedynczy obiekt do zbioru (przemienność operatora `+`). |
+| `Fileset` | `-` | `File` | `Fileset` | Usuwa wskazany obiekt ze zbioru (jeśli w nim istnieje). |
 
 #### 2.2. Operatory jednoargumentowe
 * `-` (Negacja arytmetyczna): Dostępna dla typów `int` oraz `float`.
@@ -188,21 +198,126 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 * `filter_dirs(Fileset target_set) -> Fileset`
     * Zwraca nowy zbiór zawierający wyłącznie te obiekty ze zbioru źródłowego, które są katalogami (`.is_dir == true`).
 * `filter_by_name(Fileset target_set, string phrase) -> Fileset`
-    * Przyjmuje istniejący zbiór plików i zwraca nowy zbiór zawierający tylko te obiekty, których nazwa bazowa (`.name`) zawiera podaną frazę `phrase` (ignorując rozszerzenie).
+    * Przyjmuje istniejący zbiór plików i zwraca nowy zbiór zawierający tylko te obiekty, których nazwa bazowa (`.name`) zawiera podaną frazę `phrase`.
 * `filter_by_ext(Fileset target_set, string extension) -> Fileset`
     * Zwraca nowy zbiór zawierający wyłącznie obiekty, których rozszerzenie (`.ext`) jest dokładnie równe podanemu ciągowi znaków (np. `".pdf"`). Jeśli zbiór zawiera foldery (które nie mają rozszerzeń), zostaną one automatycznie odfiltrowane.
 * `filter_by_size(Fileset target_set, int min_bytes, int max_bytes = -1) -> Fileset`
     * Zwraca zbiór plików, których rozmiar w bajtach jest większy bądź równy `min_bytes`. Jeśli podano `max_bytes` (wartość różna od `-1`), rozmiar musi być również mniejszy bądź równy tej wartości.
 
-#### 4.3. Fizyczne operacje na plikach
+#### 4.3. Fizyczne operacje na plikach i katalogach
 
 * `copy_files(Fileset target_set, string destination_path) -> bool`
-    * Kopiuje wszystkie pliki ze zbioru `target_set` do fizycznego folderu wskazanego w `destination_path`. Jeśli folder docelowy nie istnieje, zostanie utworzony. Zwraca `true` w przypadku pełnego sukcesu, lub rzuca błędem, jeśli operacja się nie powiedzie.
+    * Kopiuje wszystkie obiekty ze zbioru `target_set` do fizycznego folderu wskazanego w `destination_path`. Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą swoją zawartością). Jeśli folder docelowy nie istnieje, zostanie utworzony. Zwraca `true` w przypadku pełnego sukcesu, lub rzuca błędem, jeśli operacja się nie powiedzie.
 * `move_files(Fileset target_set, string destination_path) -> bool`
-    * Działa analogicznie do `copy_files`, ale po udanym skopiowaniu, fizycznie usuwa oryginalne pliki z ich źródłowych lokalizacji.
+    * Działa analogicznie do `copy_files`, ale po udanym skopiowaniu fizycznie usuwa oryginalne obiekty z ich źródłowych lokalizacji.
 * `delete_files(Fileset target_set) -> bool`
-    * Bezpowrotnie usuwa z dysku wszystkie pliki wchodzące w skład podanego zbioru `target_set`.
+    * Bezpowrotnie usuwa z dysku wszystkie obiekty wchodzące w skład podanego zbioru `target_set`. W przypadku, gdy obiektem jest katalog, usuwany jest on rekurencyjnie wraz z całą zawartością.
 * `create_dir(string path) -> bool`
     * Tworzy nowy, pusty folder pod wskazaną ścieżką `path`. Jeśli ścieżka zawiera nieistniejące katalogi nadrzędne, zostaną one również utworzone (odpowiednik `mkdir -p` w systemach Unix). Zwraca `true` przy sukcesie.
 * `delete_dir(string path) -> bool`
-    * Bezpowrotnie usuwa folder pod wskazaną ścieżką wraz z całą jego zawartością.
+    * Bezpowrotnie usuwa folder pod wskazaną ścieżką wraz z całą jego zawartością. Stanowi wygodną alternatywę dla `delete_files`, gdy chcemy usunąć konkretny katalog bez konieczności wcześniejszego skanowania go do obiektu `Fileset`.
+
+---
+
+### 5. Instrukcje Sterujące
+
+#### 5.1. Instrukcja warunkowa `if`
+Pozwala na warunkowe wykonanie bloku kodu. Obsługuje również bloki `else if` dla alternatywnych warunków oraz blok `else` dla przypadku domyślnego.
+
+* *Przykład (if / else):*
+    ```
+    Fileset pdfs = scan_dir("/home/user/documents");
+    
+    # Niejawne rzutowanie Fileset na bool (sprawdzenie czy zbiór nie jest pusty)
+    if (pdfs) {
+        print("Znaleziono raporty. Kopiowanie...");
+        copy_files(pdfs, "/mnt/backup/documents");
+    } else {
+        print("Brak raportów w folderze.");
+    }
+    ```
+* *Przykład (else if):*
+    ```
+    Fileset logs = scan_dir("/var/log");
+    int log_count = logs.count;
+    
+    if (log_count > 1000) {
+        print("Przekroczono limit logów!");
+        # ...
+    } else if (log_count > 500) {
+        print("Ostrzeżenie: Zbliżasz się do limitu logów.");
+    } else {
+        print("Liczba logów w normie.");
+    }
+    ```
+
+#### 5.2. Pętla `while`
+Wykonuje blok kodu tak długo, jak długo podany warunek ewaluuje do `true`.
+* *Przykład:*
+    ```
+    Fileset temp_files = scan_dir("/tmp");
+    bool valid_input = false;
+    
+    while (!valid_input) {
+        string answer = input("Znaleziono pliki tymczasowe. Usunąć? (tak/nie): ");
+        
+        if (answer == "tak") {
+            delete_files(temp_files);
+            print("Pliki zostały usunięte.");
+            valid_input = true;
+        } else if (answer == "nie") {
+            print("Operacja została anulowana.");
+            valid_input = true;
+        } else {
+            print("Nierozpoznana komenda. Wpisz \"tak\" lub \"nie\".");
+        }
+    }
+    ```
+
+#### 5.3. Pętla `foreach`
+Dedykowana, bezpieczna pętla do iterowania po obiektach wewnątrz typu `Fileset`. Pętla gwarantuje, że typem pojedynczego elementu wyciąganego ze zbioru jest zawsze obiekt `File` (tylko do odczytu).
+* *Przykład:*
+    ```
+    Fileset images = scan_dir("/home/user/Pictures");
+    
+    foreach (File img in images) {
+        print("Przetwarzam obraz: " + img.fullname);
+        print("Rozmiar: " + to_string(img.size) + " bajtów");
+    }
+    ```
+
+#### 5.4. Instrukcje skoku (`break`, `continue`)
+Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu wewnątrz pętli `while` oraz `foreach`. Próba użycia tych słów kluczowych poza ciałem jakiejkolwiek pętli zostanie natychmiast wyłapana przez analizator semantyczny jako błąd.
+
+* **`break`**: Natychmiast przerywa działanie całej (najbardziej zagnieżdżonej) pętli. Wykonywanie programu jest wznawiane od pierwszej instrukcji znajdującej się bezpośrednio za blokiem pętli.
+    * *Przykład:*
+        ```
+        Fileset project_files = scan_dir("/home/user/project", -1);
+        bool requires_cleanup = false;
+        
+        foreach (File f in project_files) {
+            if (f.ext == ".tmp" || f.ext == ".bak") {
+                requires_cleanup = true;
+                break;
+            }
+        }
+        
+        if (requires_cleanup) {
+            print("Wykryto pliki śmieci w projekcie.");
+        }
+        ```
+
+* **`continue`**: Przerywa jedynie bieżącą iterację pętli i natychmiast wymusza przejście do następnej. W przypadku pętli `while` następuje ponowna ewaluacja warunku, a w pętli `foreach` – pobranie kolejnego elementu ze zbioru.
+    * *Przykład:*
+        ```
+        Fileset items = scan_dir("/home/user/data", 0);
+        
+        foreach (File f in items) {
+            if (f.is_dir) {
+                continue;
+            }
+            
+            print("Przetwarzanie pliku: " + f.fullname);
+            # ... 
+        }
+        ```
