@@ -45,8 +45,10 @@ Język operuje na 6 podstawowych typach danych:
       * `.is_dir` -> zwraca typ `bool`, w tym wypadku będzie to wartość `true`
 
 6. **`Fileset`**
-   * Reprezentuje kolekcję unikalnych obiektów typu `File` (nie dopuszcza duplikatów).
-   * Posiada atrybut tylko do odczytu `.count` zwracający typ `int` (ilość elementów w zbiorze).
+   * Reprezentuje kolekcję unikalnych obiektów typu `File`. 
+   * Architektonicznie jest to nieuporządkowany zbiór (realizowany pod spodem jako *Hash Set*). Nie posiada indeksów numerycznych, a kolejność elementów zwracanych podczas iteracji w pętli `foreach` nie jest z góry gwarantowana ani deterministyczna.
+   * Zbiór nie dopuszcza duplikatów. Interpreter ocenia tożsamość obiektów wyłącznie na podstawie ich właściwości `.path` (pełnej, bezwzględnej ścieżki w systemie). Próba dodania do zbioru obiektu o ścieżce, która już w nim istnieje, zostanie zignorowana bez zgłaszania błędu.
+   * Posiada jeden atrybut tylko do odczytu `.count` zwracający typ `int` (aktualna ilość elementów w zbiorze).
 
 #### 1.2. Deklaracja, Inicjalizacja i Mutowalność
 * **Wymóg inicjalizacji:** Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji. Zapobiega to błędom semantycznym związanym z użyciem niezainicjowanej pamięci.
@@ -86,6 +88,16 @@ Język operuje na 6 podstawowych typach danych:
 #### 1.4. Komentarze
 Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny całkowicie ignoruje wszystkie znaki znajdujące się po `#`, aż do napotkania znaku nowej linii, nie przekazując ich do analizatora składniowego.
 
+#### 1.5. Identyfikatory i zasady nazewnictwa
+Nazwy zmiennych oraz funkcji podlegają rygorystycznym regułom analizatora leksykalnego. Próba użycia nazwy niezgodnej z poniższymi zasadami skutkuje natychmiastowym błędem na etapie parsowania kodu:
+
+* Identyfikator może składać się wyłącznie z małych i wielkich liter alfabetu angielskiego (`a-z`, `A-Z`), cyfr (`0-9`) oraz znaku podkreślenia (`_`).
+* Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione.
+* Maksymalna długość identyfikatora wynosi **255 znaków**.
+* Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
+* Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `while`, `int`, `File`, `func`, `true`, `false`).
+* Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `scan_dir`, `to_int`, `delete_files`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania zmiennej lub funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje błąd (Redefinition of built-in identifier).
+
 ---
 
 ### 2. Operatory i Tabela Konwersji Typów
@@ -104,6 +116,7 @@ Język definiuje z góry określone, dopuszczalne kombinacje typów dla operator
 | `bool` | `&&`, `\|\|` | `bool` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. |
 | `string` | `+` | `string` | `string` | Konkatenacja  dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
+| `Fileset` | `==`, `!=` | `Fileset` | `bool` | Sprawdzenie identyczności dwóch zbiorów. Zwraca `true` dla `==` jeśli oba zbiory zawierają dokładnie te same obiekty, niezależnie od kolejności. |
 | `Fileset` | `+` | `Fileset` | `Fileset` | Suma zbiorów (łączy dwie kolekcje obiektów, ignorując duplikaty). |
 | `Fileset` | `-` | `Fileset` | `Fileset` | Różnica zbiorów (zwraca pliki z lewego zbioru, których nie ma w prawym). |
 | `Fileset` | `+` | `File` | `Fileset` | Dodaje pojedynczy obiekt do zbioru (jeśli jeszcze w nim nie istnieje). |
