@@ -8,10 +8,11 @@ Język operuje na 6 podstawowych typach danych:
 
 1. **`int`** 
    * Reprezentuje 64-bitową liczbę całkowitą ze znakiem (zakres od `-9 223 372 036 854 775 808` do `9 223 372 036 854 775 807`). 
-   * Próba przypisania wartości przekraczającej ten zakres lub wynik operacji arytmetycznej przekraczający ten zakres skutkuje zgłoszeniem błędu semantycznego (Overflow) i przerwaniem wykonywania programu.
+   * Próba przypisania wartości przekraczającej ten zakres lub wynik operacji arytmetycznej przekraczający ten zakres skutkuje zgłoszeniem błędu czasu wykonania (`ArithmeticError`) i przerwaniem wykonywania programu.
 
 2. **`float`** 
    * Reprezentuje 64-bitową liczbę zmiennoprzecinkową podwójnej precyzji (zgodnie ze standardem IEEE 754, zakres od ok. `±2.23e-308` do `±1.80e+308`). 
+   * Próba przypisania wartości przekraczającej ten zakres lub wynik operacji arytmetycznej przekraczający dopuszczalny zakres skutkuje zgłoszeniem błędu czasu wykonania (`ArithmeticError`) i przerwaniem wykonywania programu. 
    * **Rzutowanie niejawne:** Język dopuszcza bezpieczną promocję typu `int` na `float` w wyrażeniach arytmetycznych (np. dodanie `int + float` zwróci `float`).
 
 3. **`bool`** 
@@ -106,15 +107,19 @@ Język definiuje z góry określone, dopuszczalne kombinacje typów dla operator
 
 #### 2.1. Tabela operatorów dwuargumentowych
 
+Wyrażenia arytmetyczne i logiczne mogą być grupowane za pomocą nawiasów okrągłych `( )`, co pozwala na wymuszenie niestandardowej kolejności obliczeń. W przypadku braku nawiasów, interpreter stosuje standardowe matematyczne priorytety operatorów. 
+
+Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub `0.0`) zawsze skutkuje natychmiastowym błędem czasu wykonania (`ArithmeticError`).
+
 | Lewy operand | Operator(y) | Prawy operand | Typ wynikowy | Opis działania |
 | :--- | :---: | :--- | :--- | :--- |
-| `int` | `+`, `-`, `*`, `/` | `int` | `int` | Standardowa arytmetyka całkowitoliczbowa. Dzielenie przez 0 rzuca błąd. |
-| `float` | `+`, `-`, `*`, `/` | `float` | `float` | Arytmetyka zmiennoprzecinkowa. Dzielenie przez 0.0 rzuca błąd. |
+| `int` | `+`, `-`, `*`, `/` | `int` | `int` | Standardowa arytmetyka całkowitoliczbowa. |
+| `float` | `+`, `-`, `*`, `/` | `float` | `float` | Arytmetyka zmiennoprzecinkowa. |
 | `int` | `+`, `-`, `*`, `/` | `float` | `float` | Niejawna promocja lewego operandu (`int`) do `float`. |
 | `float` | `+`, `-`, `*`, `/` | `int` | `float` | Niejawna promocja prawego operandu (`int`) do `float`. |
 | `int`, `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int`, `float` | `bool` | Porównanie wartości. Jeśli typy są mieszane, następuje promocja `int` do `float`. |
 | `bool` | `&&`, `\|\|` | `bool` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. |
-| `string` | `+` | `string` | `string` | Konkatenacja  dwóch ciągów znaków. |
+| `string` | `+` | `string` | `string` | Konkatenacja dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
 | `Fileset` | `==`, `!=` | `Fileset` | `bool` | Sprawdzenie identyczności dwóch zbiorów. Zwraca `true` dla `==` jeśli oba zbiory zawierają dokładnie te same obiekty, niezależnie od kolejności. |
 | `Fileset` | `+` | `Fileset` | `Fileset` | Suma zbiorów (łączy dwie kolekcje obiektów, ignorując duplikaty). |
@@ -128,7 +133,7 @@ Język definiuje z góry określone, dopuszczalne kombinacje typów dla operator
 * `!` (Negacja logiczna): Dostępna dla typu `bool`. Zamienia `true` na `false` i odwrotnie.
 
 #### 2.3. Rzutowanie Jawne
-Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Jeśli konwersja ze `string` na typ liczbowy się nie powiedzie (np. podano nieliczbowy ciąg znaków), interpreter zgłosi błąd czasu wykonania (Runtime Error).
+Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Jeśli konwersja ze `string` na typ liczbowy się nie powiedzie (np. podano nieliczbowy ciąg znaków), interpreter natychmiast przerwie działanie i zgłosi błąd czasu wykonania (`ValueError`).
 * `to_string(argument)` – konwertuje `int`, `float` lub `bool` na reprezentację tekstową (`string`).
 * `to_int(argument)` – konwertuje:
     * `float` na `int` (odcięcie części ułamkowej, bez zaokrąglania).
@@ -165,8 +170,8 @@ Ze względu na optymalizację pamięci oraz bezpieczeństwo danych, język róż
 * **Przekazywanie przez referencję:** Zmienne typu `Fileset` oraz `File` są przekazywane przez referencję. Kopiowany jest jedynie wskaźnik do kolekcji, co zapobiega kosztownemu kopiowaniu dużych zbiorów plików w pamięci. Zmodyfikowanie (np. dodanie lub usunięcie pliku) argumentu typu `Fileset` wewnątrz funkcji wpłynie na oryginalny zbiór.
 
 #### 3.3. Rekurencja
-Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). 
-Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania skryptu i zgłoszeniem błędu czasu wykonania (Recursion Depth Exceeded).
+Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli lub przepełnieniem stosu wywołań, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). 
+Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania skryptu i zgłoszeniem błędu czasu wykonania (`LimitExceeded`).
 
 #### 3.4. Przeciążanie i parametry domyślne
 Język **nie** wspiera przeciążania funkcji. W danym skrypcie nazwa funkcji musi być unikalna. Analizator semantyczny potraktuje próbę stworzenia dwóch funkcji o tej samej nazwie jako błąd.
@@ -189,7 +194,7 @@ Aby jednak zrekompensować ten brak i zapewnić elastyczność, język obsługuj
 
 ### 4. Funkcje Wbudowane
 
-Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w interpreterze, które umożliwiają interakcję z systemem operacyjnym oraz zarządzanie plikami. Próba wywołania tych funkcji z niepoprawną ścieżką lub brakiem uprawnień systemu operacyjnego skutkuje błędem czasu wykonania (Runtime Error).
+Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w interpreterze, które umożliwiają interakcję z systemem operacyjnym oraz zarządzanie plikami. Próba wywołania tych funkcji z niepoprawną ścieżką lub brakiem uprawnień systemu operacyjnego skutkuje natychmiastowym przerwaniem działania i zgłoszeniem odpowiedniego błędu czasu wykonania.
 
 #### 4.1. Operacje wejścia/wyjścia
 
@@ -219,16 +224,18 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 
 #### 4.3. Fizyczne operacje na plikach i katalogach
 
-* `copy_files(Fileset target_set, string destination_path) -> bool`
-    * Kopiuje wszystkie obiekty ze zbioru `target_set` do fizycznego folderu wskazanego w `destination_path`. Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą swoją zawartością). Jeśli folder docelowy nie istnieje, zostanie utworzony. Zwraca `true` w przypadku pełnego sukcesu, lub rzuca błędem, jeśli operacja się nie powiedzie.
-* `move_files(Fileset target_set, string destination_path) -> bool`
+* `copy_files(Fileset target_set, string destination_path) -> void`
+    * Kopiuje wszystkie obiekty ze zbioru `target_set` do fizycznego folderu wskazanego w `destination_path`. Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą swoją zawartością). Jeśli folder docelowy nie istnieje, zostanie utworzony.
+* `move_files(Fileset target_set, string destination_path) -> void`
     * Działa analogicznie do `copy_files`, ale po udanym skopiowaniu fizycznie usuwa oryginalne obiekty z ich źródłowych lokalizacji.
-* `delete_files(Fileset target_set) -> bool`
+* `delete_files(Fileset target_set) -> void`
     * Bezpowrotnie usuwa z dysku wszystkie obiekty wchodzące w skład podanego zbioru `target_set`. W przypadku, gdy obiektem jest katalog, usuwany jest on rekurencyjnie wraz z całą zawartością.
-* `create_dir(string path) -> bool`
-    * Tworzy nowy, pusty folder pod wskazaną ścieżką `path`. Jeśli ścieżka zawiera nieistniejące katalogi nadrzędne, zostaną one również utworzone (odpowiednik `mkdir -p` w systemach Unix). Zwraca `true` przy sukcesie.
-* `delete_dir(string path) -> bool`
+* `create_dir(string path) -> void`
+    * Tworzy nowy, pusty folder pod wskazaną ścieżką `path`. Jeśli ścieżka zawiera nieistniejące katalogi nadrzędne, zostaną one również utworzone (odpowiednik `mkdir -p` w systemach Unix).
+* `delete_dir(string path) -> void`
     * Bezpowrotnie usuwa folder pod wskazaną ścieżką wraz z całą jego zawartością. Stanowi wygodną alternatywę dla `delete_files`, gdy chcemy usunąć konkretny katalog bez konieczności wcześniejszego skanowania go do obiektu `Fileset`.
+* `rename_file(string path, string new_name) -> void`
+    * Zmienia nazwę pliku lub katalogu znajdującego się pod wskazaną ścieżką `path` na nową nazwę `new_name` (przyjmuje samą nazwę bez ścieżki nadrzędnej).
 
 ---
 
@@ -336,25 +343,26 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
         ```
 
 #### 5.5. Blok `try/catch`
-Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania (Runtime Errors) bez przerywania działania całego skryptu. 
-* Jeśli wewnątrz bloku `try` wystąpi błąd (np. brak uprawnień do pliku lub dzielenie przez zero), wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do bloku `catch`. 
-* Blok `catch` wymaga zadeklarowania lokalnej zmiennej typu `string` (np. `catch (string err)`), do której interpreter automatycznie wstrzyknie treść komunikatu o błędzie. Zmienna ta jest widoczna tylko wewnątrz bloku `catch`.
+Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania bez przerywania działania całego skryptu. 
+* Jeśli wewnątrz bloku `try` wystąpi błąd, wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do bloku `catch`. 
+* Blok `catch` wymaga zadeklarowania **dwóch zmiennych lokalnych**: numerycznego kodu błędu (`int`) oraz komunikatu tekstowego (`string`), np. `catch (int err_code, string err_msg)`. Interpreter automatycznie wstrzyknie do nich odpowiednie wartości. Zmienne te są widoczne tylko wewnątrz bloku `catch`.
 * Mechanizm `try/catch` przechwytuje **wyłącznie** błędy czasu wykonania. Błędy leksykalne, składniowe i semantyczne zawsze przerywają kompilację.
 
-* *Przykład*
+* *Przykład:*
     ```
-    Fileset old_configs = scan_dir("/etc/app/config");
-
     try {
-        print("Usuwanie starych konfiguracji...");
+        Fileset old_configs = scan_dir("/etc/app/config");
         delete_files(old_configs);
         print("Pliki zostały pomyślnie usunięte");
-    } catch (string err_msg) {
-        print("Operacja nie powiodła się, szczegóły błędu: " + err_msg);
+    } catch (int err_code, string err_msg) {
+        if (err_code == 2) {
+            print("Błąd: Brak uprawnień.");
+        } else if (err_code == 3) {
+            print("Błąd: Folder nie istnieje lub plik jest zablokowany.");
+        } else {
+            print("Wystąpił nieoczekiwany błąd (Kod " + to_string(err_code) + "): " + err_msg);
+        }
     }
-
-    # Dalszy kod programu
-
     ```
 
 ---
@@ -382,15 +390,45 @@ Wykrywane przez Parser, gdy ułożenie tokenów narusza gramatykę EBNF języka.
 Wykrywane podczas budowania i analizy drzewa składniowego (AST). Składnia jest poprawna, ale kod narusza zasady logiki języka.
 * *Przykłady błędów:* Niezgodność typów w operacji dodawania, użycie niezadeklarowanej zmiennej, czy próba użycia instrukcji `break` poza pętlą.
 * *Przykładowe komunikaty:*
-  `[Semantic Error] Line 22, Column 5: Type mismatch. Cannot apply operator '+' to types 'Fileset' and 'int'.`
-  `[Semantic Error] Line 8, Column 1: Redefinition of built-in identifier 'print'.`
-  `[Semantic Error] Line 30, Column 9: 'break' statement must be inside a loop.`
+  * `[Semantic Error] Line 22, Column 5: Type mismatch. Cannot apply operator '+' to types 'Fileset' and 'int'.`
+  * `[Semantic Error] Line 8, Column 1: Redefinition of built-in identifier 'print'.`
+  * `[Semantic Error] Line 30, Column 9: 'break' statement must be inside a loop.`
 
-#### 6.4. Błędy Czasu Wykonania (Runtime Errors)
-Wykrywane w trakcie ewaluacji poprawnie skompilowanego drzewa AST. Są to jedyne błędy, które mogą zostać przechwycone przez instrukcję `try/catch`. Jeśli wystąpią poza blokiem `try`, przerywają działanie programu.
-* *Przykłady błędów:* Dzielenie przez zero, brak uprawnień do modyfikacji pliku, nieudane rzutowanie tekstowe.
-* *Przykładowe komunikaty:*
-  `[Runtime Error] Line 45: Division by zero.`
-  `[Runtime Error] Line 19: Operation failed. Insufficient permissions to delete directory '/root/config'.`
-  `[Runtime Error] Line 52: Invalid cast. Cannot convert string "abc" to int.`
+#### 6.4. Błędy Czasu Wykonania
+Wykrywane w trakcie ewaluacji poprawnie skompilowanego drzewa AST. Są to jedyne błędy, które mogą zostać przechwycone przez instrukcję `try/catch`. Jeśli wystąpią poza blokiem `try`, bezwarunkowo przerywają działanie programu.
+
+Język Loon standaryzuje błędy czasu wykonania za pomocą 5 głównych kodów:
+
+| Kod | Typ błędu | Kiedy występuje? |
+| :---: | :--- | :--- |
+| **`1`** | `ValueError` | Podano nieprawidłowe dane do funkcji, np. nieudane rzutowanie typu (`to_int("abc")`), podanie niedozwolonych znaków w nazwie pliku. |
+| **`2`** | `PermissionError` | Próba modyfikacji, usunięcia lub odczytu pliku/katalogu bez odpowiednich uprawnień systemu operacyjnego. |
+| **`3`** | `IOError` | M.in. brak wolnego miejsca na dysku, ścieżka źródłowa nie istnieje, plik jest zablokowany przez inny proces, lub ścieżka docelowa jest już zajęta. |
+| **`4`** | `LimitExceeded` | Osiągnięcie maksymalnej głębokości rekurencji (domyślnie 1000). |
+| **`5`** | `ArithmeticError` | Przepełnienie zakresu zmiennej (Overflow) lub próba dzielenia przez zero. |
+| **`99`** | `UnknownError` | Pozostałe błędy. |
+
+*Przykładowe komunikaty:*
+* `[Runtime Error] (Code 5: ArithmeticError) Line 45: Division by zero.`
+* `[Runtime Error] (Code 2: PermissionError) Line 19: Permission denied for '/root/config'.`
+* `[Runtime Error] (Code 1: ValueError) Line 52: Invalid cast. Cannot convert string "abc" to int.`
+
+---
+
+### 7. Sposób uruchomienia i Wejście/Wyjście
+
+**Sposób uruchomienia:**
+Interpreter jest aplikacją konsolową. Programy mogą być odczytywane bezpośrednio ze strumienia wejściowego lub z zapisanych plików tekstowych z domyślnym rozszerzeniem `.loon`.
+
+*Przykłady:*
+* Wykonanie skryptu z pliku: 
+  `python interpreter.py skrypt.loon`
+* Przekazanie kodu źródłowego przez strumień wejściowy (pipe): 
+  `echo "print(\"Hello, World!\");" | python interpreter.py`
+
+**Wejście / Wyjście:**
+* Głównym i podstawowym źródłem kodu źródłowego dla analizatora leksykalnego jest standardowy strumień znaków (`stdin`). W przypadku podania ścieżki do pliku jako argumentu, interpreter otwiera plik i kieruje jego zawartość do głównego strumienia przetwarzania. Ponadto, w trakcie działania programu, interakcja z użytkownikiem realizowana jest za pomocą funkcji wbudowanej `input()`, która odczytuje dane z klawiatury (również poprzez `stdin`).
+* Standardowe komunikaty tekstowe generowane przez skrypt wysyłane są na standardowy strumień wyjścia (`stdout`). Wszelkie komunikaty o błędach kierowane są na oddzielny strumień błędów (`stderr`).  
+
+---
 
