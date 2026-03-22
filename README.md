@@ -1,3 +1,33 @@
+### Wstęp
+
+**Loon** jest skryptowym językiem programowania zaprojektowanym w celu ułatwienia i automatyzacji zadań związanych z zarządzaniem fizycznym systemem plików i katalogów. Łączy on uniwersalność klasycznych konstrukcji programistycznych z niestandardowymi typami danych, dedykowanymi stricte do operacji dyskowych. Dzięki rygorystycznemu systemowi typów oraz traktowaniu danych jako niemutowalnych zbiorów, język ten uodparnia skrypty na typowe błędy spotykane w klasycznych językach powłoki, takie jak użycie niezainicjowanych zmiennych czy kontynuowanie pracy programu pomimo awarii kluczowych operacji. W rezultacie programista otrzymuje narzędzie, które pozwala zarządzać strukturą plików w sposób zwięzły, czytelny i w pełni kontrolowany.
+
+### 1. Wymagania
+
+#### 1.1. Wymagania Funkcjonalne
+
+* Silne i statyczne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`) oraz złożonych (`File`, `Fileset`).
+* Interakcja z użytkownikiem poprzez konsolę (`print`, `input`) oraz obsługa standardowych strumieni `stdin`, `stdout` i `stderr`.
+* Bezpośrednie skanowanie katalogów (`scan_dir`), kopiowanie, przenoszenie, usuwanie oraz zmiana nazw plików i folderów z poziomu skryptu.
+* Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz funkcje wbudowane pozwalające na filtrowanie wyników wyszukiwania (po nazwie, rozszerzeniu, rozmiarze lub typie).
+* Obsługa instrukcji warunkowych (`if/else if/else`), pętli warunkowych (`while`), bezpiecznych pętli iteracyjnych (`foreach`) oraz instrukcji skoku (`break`, `continue`).
+* Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z parametrami opcjonalnymi i domyślnymi wartościami.
+
+#### 1.2. Wymagania Niefunkcjonalne
+
+* Interpreter oraz wbudowane mechanizmy języka (np. obsługa ścieżek bezwzględnych) są projektowane natywnie dla systemów z rodziny Linux/POSIX.
+* Interpreter zrealizowany w języku Python, oparty na klasycznym potoku przetwarzania (Lexer -> Parser -> AST -> Visitor).
+* Całkowita niemutowalność obiektów w celu zapobiegania ukrytym efektom ubocznym (np. niejawnej modyfikacji oryginalnego zbioru plików wewnątrz zagnieżdżonej funkcji)
+* Bezwzględne przerywanie skryptu w przypadku nieobsłużonych błędów (np. brak uprawnień do pliku).
+* Optymalizacja zużycia pamięci poprzez przekazywanie typów złożonych przez referencję oraz realizację kolekcji w oparciu o tablice mieszające (Hash Sets).
+* Standaryzacja komunikatów o błędach za pomocą numerycznych kodów błędu czasu wykonania. Każdy błąd musi informować użytkownika o dokładnej lokalizacji problemu (numer linii i kolumny) oraz jasno precyzować naturę usterki.
+* Mechanizm akumulacji błędów na etapie parsowania, pozwalający na znalezienie i wypisanie wielu usterek składniowych podczas pojedynczego uruchomienia interpretera, zamiast przerywania pracy po pierwszym błędzie.
+
+
+
+
+
+
 ### 1. Typy danych i Zmienne
 
 Język charakteryzuje się statycznym i silnym typowaniem - każda zmienna w momencie deklaracji musi mieć jawnie określony typ, a interpreter rygorystycznie pilnuje zgodności typów podczas przypisywania i wykonywania operacji (jednak w celu zapewnienia większej elastyczności i zwiększenia wygody użytkownika zdefiniowana została zamknięta lista dozwolonych, niejawnych konwersji).
@@ -28,6 +58,7 @@ Język operuje na 6 podstawowych typach danych:
 
 5. **`File`**
    * Reprezentuje pojedynczy plik lub katalog w systemie.   
+   * **Wszystkie atrybuty obiektu `File` są właściwościami tylko do odczytu** Próba ręcznego przypisania im nowej wartości (np. `plik.name = "nowy"`) skutkuje błędem semantycznym. Fizyczna modyfikacja plików odbywa się wyłącznie poprzez funkcje wbudowane.
    
    * **Obiekt jest plikiem**
       * `.name` -> zwraca typ `string` (nazwa bazowa pliku, bez rozszerzenia, np. `"raport"`).
@@ -51,18 +82,18 @@ Język operuje na 6 podstawowych typach danych:
    * Zbiór nie dopuszcza duplikatów. Interpreter ocenia tożsamość obiektów wyłącznie na podstawie ich właściwości `.path` (pełnej, bezwzględnej ścieżki w systemie). Próba dodania do zbioru obiektu o ścieżce, która już w nim istnieje, zostanie zignorowana bez zgłaszania błędu.
    * Posiada jeden atrybut tylko do odczytu `.count` zwracający typ `int` (aktualna ilość elementów w zbiorze).
 
-#### 1.2. Deklaracja, Inicjalizacja i Mutowalność
+#### 1.2. Deklaracja, Inicjalizacja, Ponowne przypisanie i Mutowalność
 * **Wymóg inicjalizacji:** Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji. Zapobiega to błędom semantycznym związanym z użyciem niezainicjowanej pamięci.
     * *Poprawnie:* `int x = 5;`
     * *Niepoprawnie (Błąd składniowy):* `int x;`
-* **Mutowalność:** Wszystkie zmienne w języku są w pełni mutowalne. Zmiennej można wielokrotnie przypisywać nową wartość, pod warunkiem zachowania zgodności typu.
-    * *Przykład:* 
-        ```
+* **Ponowne przypisanie i Mutowalność Obiektów:** Zadeklarowanej zmiennej można wielokrotnie przypisywać nową wartość, pod warunkiem zachowania zgodności typu. Należy jednak pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone) są **niemutowalne**:
+    * **Typy proste:** Operacja przypisania nowej wartości (np. `tekst = tekst + "a"`) polega na wygenerowaniu i powiązaniu zmiennej z zupełnie nowym obiektem w pamięci.
+    * **Typy złożone:** Atrybuty obiektu `File` są tylko do odczytu. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz funkcji filtrujących) zawsze generują i zwracają nowy obiekt zbioru, pozostawiając oryginalne zbiory nienaruszone.
+    * *Przykład:* ```
         int counter = 0;
-        counter = counter + 1;      # Poprawne
+        counter = counter + 1;      # Poprawne - zmienna 'counter' wskazuje teraz na nowy obiekt z wartością 1
         counter = "one";            # Błąd semantyczny - niezgodność typów
         ```
-
 #### 1.3. Zasięg widoczności i przykrywanie zmiennych
 * **Zasięg blokowy:** Czas życia i widoczność zmiennej są ograniczone do bloku kodu, w którym została zadeklarowana. Blok kodu wyznaczają nawiasy klamrowe `{ }`. Zmienne deklarowane poza jakimkolwiek blokiem są zmiennymi globalnymi całego skryptu.
     * *Przykład:*
@@ -167,7 +198,7 @@ Definicja funkcji rozpoczyna się od słowa kluczowego `func`, po którym nastę
 #### 3.2. Przekazywanie argumentów
 Ze względu na optymalizację pamięci oraz bezpieczeństwo danych, język różnicuje sposób przekazywania argumentów do funkcji w zależności od ich typu:
 * **Przekazywanie przez wartość:** Typy proste (`int`, `float`, `bool`, `string`) są zawsze kopiowane. Modyfikacja argumentu wewnątrz funkcji nie wpływa na zmienną oryginalną znajdującą się w zasięgu wywołującym.
-* **Przekazywanie przez referencję:** Zmienne typu `Fileset` oraz `File` są przekazywane przez referencję. Kopiowany jest jedynie wskaźnik do kolekcji, co zapobiega kosztownemu kopiowaniu dużych zbiorów plików w pamięci. Zmodyfikowanie (np. dodanie lub usunięcie pliku) argumentu typu `Fileset` wewnątrz funkcji wpłynie na oryginalny zbiór.
+* **Przekazywanie przez referencję:** Zmienne typu `Fileset` oraz `File` są przekazywane przez referencję (kopiowany jest jedynie wskaźnik do kolekcji lub obiektu). Ponieważ wszystkie typy w języku są niemutowalne, mechanizm ten stosowany jest wyłącznie w celach optymalizacyjnych (zapobiega to kosztownemu i zbędnemu kopiowaniu dużych zbiorów w pamięci operacyjnej podczas wywoływania podprogramów). Operacja "modyfikująca" argument typu `Fileset` wewnątrz funkcji (np. dodanie pliku) wygeneruje w pamięci zupełnie nowy obiekt, a co za tym idzie, **nie wpłynie** na stan oryginalnego zbioru w zasięgu wywołującym.
 
 #### 3.3. Rekurencja
 Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli lub przepełnieniem stosu wywołań, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). 
@@ -431,4 +462,3 @@ Interpreter jest aplikacją konsolową. Programy mogą być odczytywane bezpośr
 * Standardowe komunikaty tekstowe generowane przez skrypt wysyłane są na standardowy strumień wyjścia (`stdout`). Wszelkie komunikaty o błędach kierowane są na oddzielny strumień błędów (`stderr`).  
 
 ---
-
