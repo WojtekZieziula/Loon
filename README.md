@@ -4,7 +4,7 @@
 
 ### 1. Wymagania
 
-#### 1.1. Wymagania Funkcjonalne
+#### 1.1. Wymagania funkcjonalne
 
 * Silne i statyczne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`) oraz złożonych (`File`, `Fileset`).
 * Interakcja z użytkownikiem poprzez konsolę (`print`, `input`) oraz obsługa standardowych strumieni `stdin`, `stdout` i `stderr`.
@@ -13,7 +13,7 @@
 * Obsługa instrukcji warunkowych (`if/else if/else`), pętli warunkowych (`while`), bezpiecznych pętli iteracyjnych (`foreach`) oraz instrukcji skoku (`break`, `continue`).
 * Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z parametrami opcjonalnymi i domyślnymi wartościami.
 
-#### 1.2. Wymagania Niefunkcjonalne
+#### 1.2. Wymagania niefunkcjonalne
 
 * Interpreter oraz wbudowane mechanizmy języka (np. obsługa ścieżek bezwzględnych) są projektowane natywnie dla systemów z rodziny Linux/POSIX.
 * Interpreter zrealizowany w języku Python, oparty na klasycznym potoku przetwarzania (Lexer -> Parser -> AST -> Visitor).
@@ -23,16 +23,13 @@
 * Standaryzacja komunikatów o błędach za pomocą numerycznych kodów błędu czasu wykonania. Każdy błąd musi informować użytkownika o dokładnej lokalizacji problemu (numer linii i kolumny) oraz jasno precyzować naturę usterki.
 * Mechanizm akumulacji błędów na etapie parsowania, pozwalający na znalezienie i wypisanie wielu usterek składniowych podczas pojedynczego uruchomienia interpretera, zamiast przerywania pracy po pierwszym błędzie.
 
+---
 
-
-
-
-
-### 1. Typy danych i Zmienne
+### 2. Typy danych i zmienne
 
 Język charakteryzuje się statycznym i silnym typowaniem - każda zmienna w momencie deklaracji musi mieć jawnie określony typ, a interpreter rygorystycznie pilnuje zgodności typów podczas przypisywania i wykonywania operacji (jednak w celu zapewnienia większej elastyczności i zwiększenia wygody użytkownika zdefiniowana została zamknięta lista dozwolonych, niejawnych konwersji).
 
-#### 1.1. Wbudowane typy danych
+#### 2.1. Wbudowane typy danych
 
 Język operuje na 6 podstawowych typach danych:
 
@@ -58,7 +55,7 @@ Język operuje na 6 podstawowych typach danych:
 
 5. **`File`**
    * Reprezentuje pojedynczy plik lub katalog w systemie.   
-   * **Wszystkie atrybuty obiektu `File` są właściwościami tylko do odczytu** Próba ręcznego przypisania im nowej wartości (np. `plik.name = "nowy"`) skutkuje błędem semantycznym. Fizyczna modyfikacja plików odbywa się wyłącznie poprzez funkcje wbudowane.
+   * **Wszystkie atrybuty obiektu `File` są właściwościami tylko do odczytu** Próba ręcznego przypisania im nowej wartości (np. `plik.name = "new_name"`) skutkuje błędem semantycznym. Fizyczna modyfikacja plików odbywa się wyłącznie poprzez funkcje wbudowane.
    
    * **Obiekt jest plikiem**
       * `.name` -> zwraca typ `string` (nazwa bazowa pliku, bez rozszerzenia, np. `"raport"`).
@@ -82,11 +79,11 @@ Język operuje na 6 podstawowych typach danych:
    * Zbiór nie dopuszcza duplikatów. Interpreter ocenia tożsamość obiektów wyłącznie na podstawie ich właściwości `.path` (pełnej, bezwzględnej ścieżki w systemie). Próba dodania do zbioru obiektu o ścieżce, która już w nim istnieje, zostanie zignorowana bez zgłaszania błędu.
    * Posiada jeden atrybut tylko do odczytu `.count` zwracający typ `int` (aktualna ilość elementów w zbiorze).
 
-#### 1.2. Deklaracja, Inicjalizacja, Ponowne przypisanie i Mutowalność
-* **Wymóg inicjalizacji:** Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji. Zapobiega to błędom semantycznym związanym z użyciem niezainicjowanej pamięci.
+#### 2.2. Deklaracja, inicjalizacja, ponowne przypisanie i mutowalność
+* Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji. Zapobiega to błędom semantycznym związanym z użyciem niezainicjowanej pamięci.
     * *Poprawnie:* `int x = 5;`
     * *Niepoprawnie (Błąd składniowy):* `int x;`
-* **Ponowne przypisanie i Mutowalność Obiektów:** Zadeklarowanej zmiennej można wielokrotnie przypisywać nową wartość, pod warunkiem zachowania zgodności typu. Należy jednak pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone) są **niemutowalne**:
+* Zadeklarowanej zmiennej można wielokrotnie przypisywać nową wartość, pod warunkiem zachowania zgodności typu. Należy jednak pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone) są **niemutowalne**:
     * **Typy proste:** Operacja przypisania nowej wartości (np. `tekst = tekst + "a"`) polega na wygenerowaniu i powiązaniu zmiennej z zupełnie nowym obiektem w pamięci.
     * **Typy złożone:** Atrybuty obiektu `File` są tylko do odczytu. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz funkcji filtrujących) zawsze generują i zwracają nowy obiekt zbioru, pozostawiając oryginalne zbiory nienaruszone.
     * *Przykład:* ```
@@ -94,8 +91,8 @@ Język operuje na 6 podstawowych typach danych:
         counter = counter + 1;      # Poprawne - zmienna 'counter' wskazuje teraz na nowy obiekt z wartością 1
         counter = "one";            # Błąd semantyczny - niezgodność typów
         ```
-#### 1.3. Zasięg widoczności i przykrywanie zmiennych
-* **Zasięg blokowy:** Czas życia i widoczność zmiennej są ograniczone do bloku kodu, w którym została zadeklarowana. Blok kodu wyznaczają nawiasy klamrowe `{ }`. Zmienne deklarowane poza jakimkolwiek blokiem są zmiennymi globalnymi całego skryptu.
+#### 2.3. Zasięg widoczności i przykrywanie zmiennych
+* Czas życia i widoczność zmiennej są ograniczone do bloku kodu, w którym została zadeklarowana. Blok kodu wyznaczają nawiasy klamrowe `{ }`. Zmienne deklarowane poza jakimkolwiek blokiem są zmiennymi globalnymi całego skryptu.
     * *Przykład:*
         ```
         int x = 5;
@@ -104,7 +101,7 @@ Język operuje na 6 podstawowych typach danych:
         }
         y = 12;                         # Błąd semantyczny - użycie zmiennej poza blokiem kodu, w którym została zadeklarowana
         ```
-* **Przykrywanie zmiennych:** Język pozwala na deklarację zmiennej o takiej samej nazwie w bloku wewnętrznym, jaka istnieje już w bloku zewnętrznym.
+* Język pozwala na deklarację zmiennej o takiej samej nazwie w bloku wewnętrznym, jaka istnieje już w bloku zewnętrznym.
     * Wewnątrz zagnieżdżonego bloku wszystkie odwołania do tej nazwy dotyczą **nowej** zmiennej (lokalnej dla tego bloku)
     * Po wyjściu z bloku wewnętrznego, oryginalna zmienna z bloku zewnętrznego odzyskuje swoją widoczność ze swoją niezmienioną wartością
     * *Przykład*
@@ -117,10 +114,10 @@ Język operuje na 6 podstawowych typach danych:
         print(to_string(a));            # Wypisane zostanie 10, czyli wartość zmiennej zewnętrznej
         ```
 
-#### 1.4. Komentarze
+#### 2.4. Komentarze
 Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny całkowicie ignoruje wszystkie znaki znajdujące się po `#`, aż do napotkania znaku nowej linii, nie przekazując ich do analizatora składniowego.
 
-#### 1.5. Identyfikatory i zasady nazewnictwa
+#### 2.5. Identyfikatory i zasady nazewnictwa
 Nazwy zmiennych oraz funkcji podlegają rygorystycznym regułom analizatora leksykalnego. Próba użycia nazwy niezgodnej z poniższymi zasadami skutkuje natychmiastowym błędem na etapie parsowania kodu:
 
 * Identyfikator może składać się wyłącznie z małych i wielkich liter alfabetu angielskiego (`a-z`, `A-Z`), cyfr (`0-9`) oraz znaku podkreślenia (`_`).
@@ -132,11 +129,11 @@ Nazwy zmiennych oraz funkcji podlegają rygorystycznym regułom analizatora leks
 
 ---
 
-### 2. Operatory i Tabela Konwersji Typów
+### 3. Operatory i tabela konwersji typów
 
 Język definiuje z góry określone, dopuszczalne kombinacje typów dla operatorów wieloargumentowych. Każda próba użycia operatora dla kombinacji typów niewymienionej w poniższej tabeli skutkuje błędem semantycznym (np. próba dodania `File + int`).
 
-#### 2.1. Tabela operatorów dwuargumentowych
+#### 3.1. Tabela operatorów dwuargumentowych
 
 Wyrażenia arytmetyczne i logiczne mogą być grupowane za pomocą nawiasów okrągłych `( )`, co pozwala na wymuszenie niestandardowej kolejności obliczeń. W przypadku braku nawiasów, interpreter stosuje standardowe matematyczne priorytety operatorów. 
 
@@ -146,12 +143,16 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | :--- | :---: | :--- | :--- | :--- |
 | `int` | `+`, `-`, `*`, `/` | `int` | `int` | Standardowa arytmetyka całkowitoliczbowa. |
 | `float` | `+`, `-`, `*`, `/` | `float` | `float` | Arytmetyka zmiennoprzecinkowa. |
-| `int` | `+`, `-`, `*`, `/` | `float` | `float` | Niejawna promocja lewego operandu (`int`) do `float`. |
-| `float` | `+`, `-`, `*`, `/` | `int` | `float` | Niejawna promocja prawego operandu (`int`) do `float`. |
-| `int`, `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int`, `float` | `bool` | Porównanie wartości. Jeśli typy są mieszane, następuje promocja `int` do `float`. |
+| `int` | `+`, `-`, `*`, `/` | `float` | `float` | Arytmetyka zmiennoprzecinkowa, niejawna promocja lewego operandu (`int`) do `float` przed operacją. |
+| `float` | `+`, `-`, `*`, `/` | `int` | `float` | Arytmetyka zmiennoprzecinkowa, niejawna promocja prawego operandu (`int`) do `float` przed operacją. |
+| `int` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int` | `bool` | Porównanie wartości całkowitoliczbowych. |
+| `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych. |
+| `int` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja lewego operandu (`int`) do `float` przed porównaniem. |
+| `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja prawego operandu (`int`) do `float` przed porównaniem. |
 | `bool` | `&&`, `\|\|` | `bool` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. |
 | `string` | `+` | `string` | `string` | Konkatenacja dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
+| `File` | `==`, `!=` | `File` | `bool` | Sprawdzenie tożsamości dwóch plików. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
 | `Fileset` | `==`, `!=` | `Fileset` | `bool` | Sprawdzenie identyczności dwóch zbiorów. Zwraca `true` dla `==` jeśli oba zbiory zawierają dokładnie te same obiekty, niezależnie od kolejności. |
 | `Fileset` | `+` | `Fileset` | `Fileset` | Suma zbiorów (łączy dwie kolekcje obiektów, ignorując duplikaty). |
 | `Fileset` | `-` | `Fileset` | `Fileset` | Różnica zbiorów (zwraca pliki z lewego zbioru, których nie ma w prawym). |
@@ -159,11 +160,12 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `File` | `+` | `Fileset` | `Fileset` | Dodaje pojedynczy obiekt do zbioru (przemienność operatora `+`). |
 | `Fileset` | `-` | `File` | `Fileset` | Usuwa wskazany obiekt ze zbioru (jeśli w nim istnieje). |
 
-#### 2.2. Operatory jednoargumentowe
+
+#### 3.2. Operatory jednoargumentowe
 * `-` (Negacja arytmetyczna): Dostępna dla typów `int` oraz `float`.
 * `!` (Negacja logiczna): Dostępna dla typu `bool`. Zamienia `true` na `false` i odwrotnie.
 
-#### 2.3. Rzutowanie Jawne
+#### 3.3. Rzutowanie jawne
 Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Jeśli konwersja ze `string` na typ liczbowy się nie powiedzie (np. podano nieliczbowy ciąg znaków), interpreter natychmiast przerwie działanie i zgłosi błąd czasu wykonania (`ValueError`).
 * `to_string(argument)` – konwertuje `int`, `float` lub `bool` na reprezentację tekstową (`string`).
 * `to_int(argument)` – konwertuje:
@@ -179,11 +181,11 @@ Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Je
 
 ---
 
-### 3. Funkcje
+### 4. Funkcje
 
 Język pozwala na definiowanie własnych podprogramów w postaci funkcji. Ze względu na silne i statyczne typowanie, każda funkcja musi jawnie określać typy przyjmowanych argumentów oraz typ zwracanej wartości (lub typ `void`, jeśli nie zwraca żadnej wartości).
 
-#### 3.1. Deklaracja i wywoływanie
+#### 4.1. Deklaracja i wywoływanie
 Definicja funkcji rozpoczyna się od słowa kluczowego `func`, po którym następuje unikalna nazwa funkcji, lista parametrów w nawiasach okrągłych oraz typ zwracany poprzedzony znakiem strzałki `->`. Ciało funkcji znajduje się w nawiasach klamrowych. Funkcja niebędąca typu `void` musi zakończyć się instrukcją `return` zwracającą wartość zgodną z deklaracją.
 * *Przykład:*
     ```
@@ -195,16 +197,16 @@ Definicja funkcji rozpoczyna się od słowa kluczowego `func`, po którym nastę
     int calculations = sum(5, 10);
     ```
 
-#### 3.2. Przekazywanie argumentów
+#### 4.2. Przekazywanie argumentów
 Ze względu na optymalizację pamięci oraz bezpieczeństwo danych, język różnicuje sposób przekazywania argumentów do funkcji w zależności od ich typu:
-* **Przekazywanie przez wartość:** Typy proste (`int`, `float`, `bool`, `string`) są zawsze kopiowane. Modyfikacja argumentu wewnątrz funkcji nie wpływa na zmienną oryginalną znajdującą się w zasięgu wywołującym.
-* **Przekazywanie przez referencję:** Zmienne typu `Fileset` oraz `File` są przekazywane przez referencję (kopiowany jest jedynie wskaźnik do kolekcji lub obiektu). Ponieważ wszystkie typy w języku są niemutowalne, mechanizm ten stosowany jest wyłącznie w celach optymalizacyjnych (zapobiega to kosztownemu i zbędnemu kopiowaniu dużych zbiorów w pamięci operacyjnej podczas wywoływania podprogramów). Operacja "modyfikująca" argument typu `Fileset` wewnątrz funkcji (np. dodanie pliku) wygeneruje w pamięci zupełnie nowy obiekt, a co za tym idzie, **nie wpłynie** na stan oryginalnego zbioru w zasięgu wywołującym.
+* **Przekazywanie przez wartość:** Typy proste (`int`, `float`, `bool`, `string`) są zawsze kopiowane.
+* **Przekazywanie przez referencję:** Zmienne typu `Fileset` oraz `File` są przekazywane przez referencję. Ponieważ wszystkie typy w języku są niemutowalne, mechanizm ten stosowany jest wyłącznie w celach optymalizacyjnych - zapobiega to kosztownemu i zbędnemu kopiowaniu dużych zbiorów w pamięci operacyjnej podczas wywoływania podprogramów. Operacja "modyfikująca" argument typu `Fileset` wewnątrz funkcji (np. dodanie pliku) wygeneruje w pamięci zupełnie nowy obiekt, a co za tym idzie, **nie wpłynie** na stan oryginalnego zbioru w zasięgu wywołującym.
 
-#### 3.3. Rekurencja
+#### 4.3. Rekurencja
 Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli lub przepełnieniem stosu wywołań, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). 
 Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania skryptu i zgłoszeniem błędu czasu wykonania (`LimitExceeded`).
 
-#### 3.4. Przeciążanie i parametry domyślne
+#### 4.4. Przeciążanie i parametry domyślne
 Język **nie** wspiera przeciążania funkcji. W danym skrypcie nazwa funkcji musi być unikalna. Analizator semantyczny potraktuje próbę stworzenia dwóch funkcji o tej samej nazwie jako błąd.
 
 Aby jednak zrekompensować ten brak i zapewnić elastyczność, język obsługuje **argumenty opcjonalne z wartościami domyślnymi**.
@@ -223,20 +225,20 @@ Aby jednak zrekompensować ten brak i zapewnić elastyczność, język obsługuj
 
 ---
 
-### 4. Funkcje Wbudowane
+### 5. Funkcje wbudowane
 
 Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w interpreterze, które umożliwiają interakcję z systemem operacyjnym oraz zarządzanie plikami. Próba wywołania tych funkcji z niepoprawną ścieżką lub brakiem uprawnień systemu operacyjnego skutkuje natychmiastowym przerwaniem działania i zgłoszeniem odpowiedniego błędu czasu wykonania.
 
-#### 4.1. Operacje wejścia/wyjścia
+#### 5.1. Operacje wejścia/wyjścia
 
 * `print(string message) -> void`
-    * Wypisuje podany ciąg znaków na standardowe wyjście (konsolę), dodając na końcu znak nowej linii.
+    * Wypisuje podany ciąg znaków na standardowe wyjście, dodając na końcu znak nowej linii.
 * `input(string prompt = "") -> string`
     * Zatrzymuje wykonywanie skryptu i oczekuje na wprowadzenie tekstu przez użytkownika ze standardowego wejścia (aż do wciśnięcia klawisza Enter). 
     * Opcjonalny parametr `prompt` pozwala na wyświetlenie ciągu znaków (np. `"Podaj ścieżkę: "`) przed oczekiwaniem na wpis.
     * Funkcja zawsze zwraca wprowadzony ciąg znaków jako `string`. Aby wczytać liczbę, programista musi użyć jawnego rzutowania, np.: `int limit = to_int(input("Podaj limit plików: "));`
 
-#### 4.2. Skanowanie i Zarządzanie Zbiorem
+#### 5.2. Skanowanie i zarządzanie zbiorem
 
 * `scan_dir(string path, int max_depth = 0) -> Fileset`
     * Skanuje katalog pod podaną ścieżką `path` i zwraca obiekt `Fileset` zawierający reprezentację znalezionych w nim plików.
@@ -253,7 +255,7 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 * `filter_by_size(Fileset target_set, int min_bytes, int max_bytes = -1) -> Fileset`
     * Zwraca zbiór plików, których rozmiar w bajtach jest większy bądź równy `min_bytes`. Jeśli podano `max_bytes` (wartość różna od `-1`), rozmiar musi być również mniejszy bądź równy tej wartości.
 
-#### 4.3. Fizyczne operacje na plikach i katalogach
+#### 5.3. Fizyczne operacje na plikach i katalogach
 
 * `copy_files(Fileset target_set, string destination_path) -> void`
     * Kopiuje wszystkie obiekty ze zbioru `target_set` do fizycznego folderu wskazanego w `destination_path`. Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą swoją zawartością). Jeśli folder docelowy nie istnieje, zostanie utworzony.
@@ -270,9 +272,9 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 
 ---
 
-### 5. Instrukcje Sterujące
+### 6. Instrukcje sterujące
 
-#### 5.1. Instrukcja warunkowa `if`
+#### 6.1. Instrukcja warunkowa `if`
 Pozwala na warunkowe wykonanie bloku kodu. Obsługuje również bloki `else if` dla alternatywnych warunków oraz blok `else` dla przypadku domyślnego.
 
 * *Przykład (if / else):*
@@ -302,7 +304,7 @@ Pozwala na warunkowe wykonanie bloku kodu. Obsługuje również bloki `else if` 
     }
     ```
 
-#### 5.2. Pętla `while`
+#### 6.2. Pętla `while`
 Wykonuje blok kodu tak długo, jak długo podany warunek ewaluuje do `true`.
 * *Przykład:*
     ```
@@ -325,7 +327,7 @@ Wykonuje blok kodu tak długo, jak długo podany warunek ewaluuje do `true`.
     }
     ```
 
-#### 5.3. Pętla `foreach`
+#### 6.3. Pętla `foreach`
 Dedykowana, bezpieczna pętla do iterowania po obiektach wewnątrz typu `Fileset`. Pętla gwarantuje, że typem pojedynczego elementu wyciąganego ze zbioru jest zawsze obiekt `File` (tylko do odczytu).
 * *Przykład:*
     ```
@@ -337,7 +339,7 @@ Dedykowana, bezpieczna pętla do iterowania po obiektach wewnątrz typu `Fileset
     }
     ```
 
-#### 5.4. Instrukcje skoku (`break`, `continue`)
+#### 6.4. Instrukcje skoku (`break`, `continue`)
 Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu wewnątrz pętli `while` oraz `foreach`. Próba użycia tych słów kluczowych poza ciałem jakiejkolwiek pętli zostanie natychmiast wyłapana przez analizator semantyczny jako błąd.
 
 * **`break`**: Natychmiast przerywa działanie całej (najbardziej zagnieżdżonej) pętli. Wykonywanie programu jest wznawiane od pierwszej instrukcji znajdującej się bezpośrednio za blokiem pętli.
@@ -373,7 +375,7 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
         }
         ```
 
-#### 5.5. Blok `try/catch`
+#### 6.5. Blok `try/catch`
 Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania bez przerywania działania całego skryptu. 
 * Jeśli wewnątrz bloku `try` wystąpi błąd, wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do bloku `catch`. 
 * Blok `catch` wymaga zadeklarowania **dwóch zmiennych lokalnych**: numerycznego kodu błędu (`int`) oraz komunikatu tekstowego (`string`), np. `catch (int err_code, string err_msg)`. Interpreter automatycznie wstrzyknie do nich odpowiednie wartości. Zmienne te są widoczne tylko wewnątrz bloku `catch`.
@@ -398,26 +400,26 @@ Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania 
 
 ---
 
-### 6. Obsługa Błędów
+### 7. Obsługa błędów
 
-Proces analizy i wykonywania skryptu w języku został podzielony na fazy. Język stosuje strategię **akumulacji błędów** na etapach przed uruchomieniem programu, co pozwala na zwrócenie programiście listy kilku usterek w jednym przebiegu analizatora.
+Proces analizy i wykonywania skryptu w języku został podzielony na fazy. Język stosuje strategię **akumulacji błędów** na etapach przed uruchomieniem programu, co pozwala na zwrócenie programiście listy kilku błędów w jednym przebiegu analizatora.
 
 * **Fazy analizy (Leksykalna, Składniowa, Semantyczna):** W przypadku napotkania błędu na tych etapach, interpreter loguje go, pomija kod do najbliższego bezpiecznego tokenu, np. klamry lub średnika i kontynuuje sprawdzanie reszty pliku. Aby uniknąć kaskadowego zalewu fałszywych błędów wynikających z jednej usterki, interpreter przerywa analizę po napotkaniu **10 błędów**. Skrypt, w którym wykryto choć jeden błąd w tych fazach, nie przejdzie do fazy wykonania.
 * **Faza wykonania:** Podczas fizycznego wykonywania skryptu każdy nieobsłużony przez blok `try catch` błąd natychmiastowo i bezwarunkowo przerywa działanie programu, aby uniknąć nieprzewidywalnego zachowania systemu plików.
 
 Komunikaty o błędach zgłaszane przez interpreter na standardowe wyjście (stderr) są ustandaryzowane i zawsze wskazują dokładną lokalizację problemu.
 
-#### 6.1. Błędy Leksykalne
+#### 7.1. Błędy leksykalne
 Wykrywane przez Lexer, gdy ciąg znaków nie pasuje do żadnego zdefiniowanego tokenu.
 * *Przykład błędu:* Niezamknięty cudzysłów.
 * *Przykładowy komunikat:* `[Lexical Error] Line 12, Column 15: Unclosed string literal.`
 
-#### 6.2. Błędy Składniowe
+#### 7.2. Błędy składniowe
 Wykrywane przez Parser, gdy ułożenie tokenów narusza gramatykę EBNF języka.
 * *Przykład błędu:* Brakujący nawias zamykający w instrukcji `if`.
 * *Przykładowy komunikat:* `[Syntax Error] Line 4, Column 30: Expected ')', but found '{'.`
 
-#### 6.3. Błędy Semantyczne
+#### 7.3. Błędy semantyczne
 Wykrywane podczas budowania i analizy drzewa składniowego (AST). Składnia jest poprawna, ale kod narusza zasady logiki języka.
 * *Przykłady błędów:* Niezgodność typów w operacji dodawania, użycie niezadeklarowanej zmiennej, czy próba użycia instrukcji `break` poza pętlą.
 * *Przykładowe komunikaty:*
@@ -425,10 +427,10 @@ Wykrywane podczas budowania i analizy drzewa składniowego (AST). Składnia jest
   * `[Semantic Error] Line 8, Column 1: Redefinition of built-in identifier 'print'.`
   * `[Semantic Error] Line 30, Column 9: 'break' statement must be inside a loop.`
 
-#### 6.4. Błędy Czasu Wykonania
+#### 7.4. Błędy czasu wykonania
 Wykrywane w trakcie ewaluacji poprawnie skompilowanego drzewa AST. Są to jedyne błędy, które mogą zostać przechwycone przez instrukcję `try/catch`. Jeśli wystąpią poza blokiem `try`, bezwarunkowo przerywają działanie programu.
 
-Język Loon standaryzuje błędy czasu wykonania za pomocą 5 głównych kodów:
+Język standaryzuje błędy czasu wykonania za pomocą 6 głównych kodów:
 
 | Kod | Typ błędu | Kiedy występuje? |
 | :---: | :--- | :--- |
@@ -446,10 +448,10 @@ Język Loon standaryzuje błędy czasu wykonania za pomocą 5 głównych kodów:
 
 ---
 
-### 7. Sposób uruchomienia i Wejście/Wyjście
+### 8. Sposób uruchomienia i Wejście/Wyjście
 
 **Sposób uruchomienia:**
-Interpreter jest aplikacją konsolową. Programy mogą być odczytywane bezpośrednio ze strumienia wejściowego lub z zapisanych plików tekstowych z domyślnym rozszerzeniem `.loon`.
+Interpreter jest aplikacją konsolową. Programy mogą być odczytywane bezpośrednio ze strumienia wejściowego lub z zapisanych plików tekstowych z rozszerzeniem `.loon`.
 
 *Przykłady:*
 * Wykonanie skryptu z pliku: 
@@ -462,3 +464,42 @@ Interpreter jest aplikacją konsolową. Programy mogą być odczytywane bezpośr
 * Standardowe komunikaty tekstowe generowane przez skrypt wysyłane są na standardowy strumień wyjścia (`stdout`). Wszelkie komunikaty o błędach kierowane są na oddzielny strumień błędów (`stderr`).  
 
 ---
+
+### 9. Formalna specyfikacja języka
+
+Specyfikacja gramatyki została podzielona na dwie warstwy: poziom leksyki oraz poziom składni. Do zapisu obydwu poziomów wykorzystano notację EBNF. 
+
+#### 9.1. Poziom leksyki
+
+Poniższe produkcje definiują tokeny rozpoznawane przez analizator leksykalny. Białe znaki (spacje, tabulacje, znaki nowej linii) są przez lekser ignorowane, z wyjątkiem ich występowania wewnątrz ciągów tekstowych.
+
+```ebnf
+int_literal     = "0" | (non_zero_digit, { digit }) ;
+float_literal   = int_literal, ".", digit, { digit } ;
+bool_literal    = "true" | "false" ;
+string_literal  = '"', { string_char }, '"' ;
+
+identifier      = letter, { letter | digit | "_" } ;
+
+type            = "int" | "float" | "bool" | "string" 
+                | "File" | "Fileset" | "void" ;
+
+keyword         = "if" | "else" | "while" | "foreach" | "in" 
+                | "break" | "continue" | "try" | "catch" 
+                | "func" | "return" ;
+
+digit           = "0" | non_zero_digit ;
+non_zero_digit  = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+letter          = "[a-z]" | "[A-Z]" ;
+
+string_char     = escape_char | ? any UTF-8 character except '"' and newline ? ;
+escape_char     = '\"' | '\\' | '\n' | '\t' ;
+
+operator        = "+" | "-" | "*" | "/" | "==" | "!=" | "="
+                | "<" | "<=" | ">" | ">=" | "&&" | "||" | "!" ;
+
+punctuation     = "(" | ")" | "{" | "}" | "," | ";" | "." | "->" ;
+
+comment         = "#", { ? any UTF-8 character except newline ? } ;
+```
+
