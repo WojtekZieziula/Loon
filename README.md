@@ -83,6 +83,7 @@ Język operuje na 6 podstawowych typach danych:
 * Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji. Zapobiega to błędom semantycznym związanym z użyciem niezainicjowanej pamięci.
     * *Poprawnie:* `int x = 5;`
     * *Niepoprawnie (Błąd składniowy):* `int x;`
+* Jedynymi miejscami w języku, w których zmienna jest deklarowana bez jawnego użycia operatora przypisania `=`, są parametry w definicjach funkcji (np. `func(int a)`) oraz zmienne przechwytujące w bloku błędów (np. `catch(int err_code, string err_msg)`). W tych dwóch specyficznych przypadkach niejawnej inicjalizacji bezpiecznymi wartościami dokonuje sam interpreter w momencie wywołania.
 * Zadeklarowanej zmiennej można wielokrotnie przypisywać nową wartość, pod warunkiem zachowania zgodności typu. Należy jednak pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone) są **niemutowalne**:
     * **Typy proste:** Operacja przypisania nowej wartości (np. `tekst = tekst + "a"`) polega na wygenerowaniu i powiązaniu zmiennej z zupełnie nowym obiektem w pamięci.
     * **Typy złożone:** Atrybuty obiektu `File` są tylko do odczytu. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz funkcji filtrujących) zawsze generują i zwracają nowy obiekt zbioru, pozostawiając oryginalne zbiory nienaruszone.
@@ -160,12 +161,39 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `File` | `+` | `Fileset` | `Fileset` | Dodaje pojedynczy obiekt do zbioru (przemienność operatora `+`). |
 | `Fileset` | `-` | `File` | `Fileset` | Usuwa wskazany obiekt ze zbioru (jeśli w nim istnieje). |
 
-
 #### 3.2. Operatory jednoargumentowe
 * `-` (Negacja arytmetyczna): Dostępna dla typów `int` oraz `float`.
 * `!` (Negacja logiczna): Dostępna dla typu `bool`. Zamienia `true` na `false` i odwrotnie.
 
-#### 3.3. Rzutowanie jawne
+#### 3.3. Hierarchia i priorytety operatorów
+
+Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest ściśle zdefiniowana przez poniższą tabelę priorytetów. Poziom 1 oznacza najwyższy priorytet (operacje wykonywane w pierwszej kolejności). Kolumna "Łączność" definiuje kierunek ewaluacji w przypadku wystąpienia kilku operatorów o tym samym priorytecie obok siebie.
+
+| Priorytet | Operator(y) | Opis | Łączność |
+| :---: | :--- | :--- | :--- |
+| **1** | `( )`, `.` | Nawiasy grupujące, wywołanie funkcji, dostęp do właściwości obiektu (np. `file.size`) | Lewostronna |
+| **2** | `-`, `!` | Operatory jednoargumentowe | Prawostronna |
+| **3** | `*`, `/` | Mnożenie i dzielenie | Lewostronna |
+| **4** | `+`, `-` | Dodawanie, odejmowanie, konkatenacja stringów, operacje na zbiorach (`Fileset`) | Lewostronna |
+| **5** | `<`, `<=`, `>`, `>=` | Operatory relacyjne | Niełączne |
+| **6** | `==`, `!=` | Operatory przyrównania | Niełączne |
+| **7** | `&&` | Koniunkcja logiczna | Lewostronna |
+| **8** | `\|\|` | Alternatywa logiczna | Lewostronna |
+| **9** | `=` | Przypisanie wartości do zmiennej | Prawostronna |
+
+*Przykłady*
+* **Łączność lewostronna:** Operacje są grupowane od lewej do prawej. 
+  Dla wyrażenia `10 - 4 - 2`, interpreter zewaluuje je jako `(10 - 4) - 2`, co da wynik `4`. 
+  
+* **Łączność prawostronna:** Operacje są grupowane od prawej do lewej. 
+  W przypadku kaskadowego przypisania `a = b = c = 5;`, interpreter najpierw przypisze `5` do `c`, następnie wartość `c` do `b`, a na końcu wartość `b` do `a`.
+  Podobnie dla operatorów jednoargumentowych: `!!true` zostanie zewaluowane od prawej strony jako `!(!true)`, co ostatecznie zwróci `true`.
+
+* **Brak łączności (Niełączne):** Oznacza, że danego operatora nie można użyć kaskadowo w tym samym wyrażeniu bez jawnego użycia nawiasów lub operatorów logicznych.
+  * *Błąd:* `a < b < c`
+  * *Prawidłowe użycie:* `a < b && b < c`
+
+#### 3.4. Rzutowanie jawne
 Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Jeśli konwersja ze `string` na typ liczbowy się nie powiedzie (np. podano nieliczbowy ciąg znaków), interpreter natychmiast przerwie działanie i zgłosi błąd czasu wykonania (`ValueError`).
 * `to_string(argument)` – konwertuje `int`, `float` lub `bool` na reprezentację tekstową (`string`).
 * `to_int(argument)` – konwertuje:
@@ -378,7 +406,7 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
 #### 6.5. Blok `try/catch`
 Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania bez przerywania działania całego skryptu. 
 * Jeśli wewnątrz bloku `try` wystąpi błąd, wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do bloku `catch`. 
-* Blok `catch` wymaga zadeklarowania **dwóch zmiennych lokalnych**: numerycznego kodu błędu (`int`) oraz komunikatu tekstowego (`string`), np. `catch (int err_code, string err_msg)`. Interpreter automatycznie wstrzyknie do nich odpowiednie wartości. Zmienne te są widoczne tylko wewnątrz bloku `catch`.
+* Blok `catch` wymaga zadeklarowania **dwóch zmiennych lokalnych**: numerycznego kodu błędu (`int`) oraz komunikatu tekstowego (`string`), np. `catch (int err_code, string err_msg)`. Stanowi to wyjątek od opisanej w rozdziale 2.2 reguły obowiązkowej inicjalizacji - interpreter automatycznie i niejawnie wstrzyknie do nich wartości błędu zrzuconego przez blok `try`. Zmienne te są widoczne tylko wewnątrz bloku `catch`.
 * Mechanizm `try/catch` przechwytuje **wyłącznie** błędy czasu wykonania. Błędy leksykalne, składniowe i semantyczne zawsze przerywają kompilację.
 
 * *Przykład:*
