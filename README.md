@@ -17,7 +17,7 @@
 
 * Interpreter oraz wbudowane mechanizmy języka (np. obsługa ścieżek bezwzględnych) są projektowane natywnie dla systemów z rodziny Linux/POSIX.
 * Interpreter zrealizowany w języku Python, oparty na klasycznym potoku przetwarzania (Lexer -> Parser -> AST -> Visitor).
-* Całkowita niemutowalność obiektów w celu zapobiegania ukrytym efektom ubocznym (np. niejawnej modyfikacji oryginalnego zbioru plików wewnątrz zagnieżdżonej funkcji)
+* Całkowita niemutowalność reprezentacji danych w pamięci (zmiennych i obiektów) w celu zapobiegania ukrytym efektom ubocznym wewnątrz logiki skryptu (np. niejawnej modyfikacji oryginalnego zbioru plików wewnątrz funkcji).
 * Bezwzględne przerywanie skryptu w przypadku nieobsłużonych błędów (np. brak uprawnień do pliku).
 * Optymalizacja zużycia pamięci poprzez przekazywanie typów złożonych przez referencję oraz realizację kolekcji w oparciu o tablice mieszające (Hash Sets).
 * Standaryzacja komunikatów o błędach za pomocą numerycznych kodów błędu czasu wykonania. Każdy błąd musi informować użytkownika o dokładnej lokalizacji problemu (numer linii i kolumny) oraz jasno precyzować naturę usterki.
@@ -56,12 +56,18 @@ Język operuje na 6 podstawowych typach danych:
 5. **`File`**
    * Reprezentuje pojedynczy plik lub katalog w systemie.   
    * **Wszystkie atrybuty obiektu `File` są właściwościami tylko do odczytu** Próba ręcznego przypisania im nowej wartości (np. `plik.name = "new_name"`) skutkuje błędem semantycznym. Fizyczna modyfikacja plików odbywa się wyłącznie poprzez funkcje wbudowane.
-   
+   * Obiekt `File` jest snapshotem metadanych pliku, pobranym dokładnie w momencie wykonania funkcji skanującej (np. `scan_dir`). Jeśli plik zostanie zmodyfikowany przez zewnętrzny proces już po jego zeskanowaniu, stan obiektu `File` wewnątrz skryptu pozostanie niezmieniony zachowując gwarancję niemutowalności w czasie działania programu.
+
    * **Obiekt jest plikiem**
-      * `.name` -> zwraca typ `string` (nazwa bazowa pliku, bez rozszerzenia, np. `"raport"`).
-      * `.ext` -> zwraca typ `string` (rozszerzenie pliku wraz z kropką, np. `".pdf"`).
-      * `.fullname` -> zwraca typ `string` (pełna nazwa pliku z rozszerzeniem, np. `"raport.pdf"`).
-      * `.path` -> zwraca typ `string` (pełna, bezwzględna ścieżka dostępu do pliku).
+      * `.name` -> zwraca typ `string` (nazwa bazowa pliku, bez końcowego rozszerzenia). W przypadku plików ukrytych typu POSIX (zaczynających się od kropki, np. `".bashrc"`), cała nazwa traktowana jest jako nazwa bazowa.
+      * `.ext` -> zwraca typ `string` (rozszerzenie pliku wyodrębnione od ostatniej kropki w nazwie, wraz z tą kropką).
+        * *Przykłady:*
+          * Plik `document.pdf`: `.name == "document"`, `.ext == ".pdf"`
+          * Plik `Makefile`: `.name == "Makefile"`, `.ext == ""`
+          * Plik `.bashrc`: `.name == ".bashrc"`, `.ext == ""`
+          * Plik `archive.tar.gz`: `.name == "archive.tar"`, `.ext == ".gz"`
+      * `.fullname` -> zwraca typ `string` (pełna nazwa pliku z ewentualnym rozszerzeniem, np. `"raport.pdf"`).
+      * `.path` -> zwraca typ `string` (pełna, bezwzględna i znormalizowana ścieżka dostępu - interpreter automatycznie rozwiązuje wszelkie symlinki oraz odniesienia względne typu . i .. w momencie tworzenia obiektu).
       * `.size` -> zwraca typ `int` (rozmiar pliku w bajtach).
       * `.is_dir` -> zwraca typ `bool`, w tym wypadku będzie to wartość `false`
 
@@ -69,14 +75,14 @@ Język operuje na 6 podstawowych typach danych:
       * `.name` -> zwraca typ `string` (nazwa katalogu, np. `"home"`).
       * `.ext` -> zwraca typ `string` (zawsze zwraca pusty ciąg znaków `""`).
       * `.fullname` -> zwraca typ `string` (zwraca dokładnie to samo co `.name`).
-      * `.path` -> zwraca typ `string` (pełna, bezwzględna ścieżka dostępu do katalogu).
+      * `.path` -> zwraca typ `string` (pełna, bezwzględna ścieżka dostępu do katalogu, analogicznie jak w przypadku pliku).
       * `.size` -> zwraca typ `int` (zawsze zwraca wartość `0`; w celu optymalizacji interpreter nie wylicza rekurencyjnie wagi całej zawartości folderu podczas skanowania).
       * `.is_dir` -> zwraca typ `bool`, w tym wypadku będzie to wartość `true`
 
 6. **`Fileset`**
    * Reprezentuje kolekcję unikalnych obiektów typu `File`. 
    * Architektonicznie jest to nieuporządkowany zbiór (realizowany pod spodem jako *Hash Set*). Nie posiada indeksów numerycznych, a kolejność elementów zwracanych podczas iteracji w pętli `foreach` nie jest z góry gwarantowana ani deterministyczna.
-   * Zbiór nie dopuszcza duplikatów. Interpreter ocenia tożsamość obiektów wyłącznie na podstawie ich właściwości `.path` (pełnej, bezwzględnej ścieżki w systemie). Próba dodania do zbioru obiektu o ścieżce, która już w nim istnieje, zostanie zignorowana bez zgłaszania błędu.
+   * Zbiór nie dopuszcza duplikatów. Interpreter ocenia tożsamość obiektów wyłącznie na podstawie ich właściwości `.path`. Próba dodania do zbioru obiektu o ścieżce, która już w nim istnieje, zostanie zignorowana bez zgłaszania błędu.
    * Posiada jeden atrybut tylko do odczytu `.count` zwracający typ `int` (aktualna ilość elementów w zbiorze).
 
 #### 2.2. Deklaracja, inicjalizacja, ponowne przypisanie i mutowalność
@@ -266,37 +272,50 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
     * Opcjonalny parametr `prompt` pozwala na wyświetlenie ciągu znaków (np. `"Podaj ścieżkę: "`) przed oczekiwaniem na wpis.
     * Funkcja zawsze zwraca wprowadzony ciąg znaków jako `string`. Aby wczytać liczbę, programista musi użyć jawnego rzutowania, np.: `int limit = to_int(input("Podaj limit plików: "));`
 
-#### 5.2. Skanowanie i zarządzanie zbiorem
+#### 5.2. Operacje na obiektach typu File
+
+* `get_file(string path) -> File`
+    * Zwraca obiekt `File` będący snapshotem pliku lub katalogu pod wskazaną ścieżką. Jeśli podana ścieżka nie istnieje, interpreter rzuca natychmiastowy błąd czasu wykonania.
+* `delete_file(File target) -> void`
+    * Usuwa z dysku pojedynczy, wskazany plik (lub rekurencyjnie katalog).
+* `copy_file(File target, string dest_dir) -> void`
+    * Kopiuje wskazany plik do podanego katalogu docelowego.
+* `move_file(File target, string dest_dir) -> void`
+    * Przenosi wskazany plik do podanego katalogu docelowego.
+
+#### 5.3. Skanowanie i zarządzanie zbiorem
 
 * `scan_dir(string path, int max_depth = 0) -> Fileset`
-    * Skanuje katalog pod podaną ścieżką `path` i zwraca obiekt `Fileset` zawierający reprezentację znalezionych w nim plików.
+    * Skanuje katalog pod podaną ścieżką `path` i zwraca obiekt `Fileset` zawierający reprezentację znalezionych w nim plików i podkatalogów.
     * Parametr opcjonalny `max_depth` określa maksymalną głębokość przeszukiwania podkatalogów:
-        * `0` (domyślnie): skanuje wyłącznie pliki bezpośrednio w podanej ścieżce (bez wchodzenia do podkatalogów).
+        * `0` (domyślnie): skanuje pliki i foldery wyłącznie w bezpośrednio podanej ścieżce (bez wchodzenia do podkatalogów).
         * `> 0`: określa ile poziomów podkatalogów funkcja ma przeszukać (np. `1` oznacza wejście tylko jeden poziom w dół).
         * `-1`: oznacza brak limitu głębokości (pełne, rekursywne przeszukanie całego drzewa katalogów).
 * `filter_dirs(Fileset target_set) -> Fileset`
     * Zwraca nowy zbiór zawierający wyłącznie te obiekty ze zbioru źródłowego, które są katalogami (`.is_dir == true`).
 * `filter_by_name(Fileset target_set, string phrase) -> Fileset`
-    * Przyjmuje istniejący zbiór plików i zwraca nowy zbiór zawierający tylko te obiekty, których nazwa bazowa (`.name`) zawiera podaną frazę `phrase`.
+    * Zwraca nowy zbiór zawierający tylko te obiekty, których nazwa bazowa (`.name`) zawiera podaną frazę `phrase`. Dotyczy to zarówno plików, jak i katalogów.
 * `filter_by_ext(Fileset target_set, string extension) -> Fileset`
-    * Zwraca nowy zbiór zawierający wyłącznie obiekty, których rozszerzenie (`.ext`) jest dokładnie równe podanemu ciągowi znaków (np. `".pdf"`). Jeśli zbiór zawiera foldery (które nie mają rozszerzeń), zostaną one automatycznie odfiltrowane.
+    * Zwraca nowy zbiór zawierający wyłącznie obiekty, których rozszerzenie (`.ext`) jest dokładnie równe podanemu ciągowi znaków (np. `".pdf"`).
 * `filter_by_size(Fileset target_set, int min_bytes, int max_bytes = -1) -> Fileset`
-    * Zwraca zbiór plików, których rozmiar w bajtach jest większy bądź równy `min_bytes`. Jeśli podano `max_bytes` (wartość różna od `-1`), rozmiar musi być również mniejszy bądź równy tej wartości.
+    * Zwraca zbiór obiektów, których rozmiar w bajtach jest większy bądź równy `min_bytes`. Jeśli podano `max_bytes`, rozmiar musi być również mniejszy bądź równy tej wartości.
 
-#### 5.3. Fizyczne operacje na plikach i katalogach
+#### 5.4. Fizyczne operacje na plikach i katalogach
 
 * `copy_files(Fileset target_set, string destination_path) -> void`
     * Kopiuje wszystkie obiekty ze zbioru `target_set` do fizycznego folderu wskazanego w `destination_path`. Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą swoją zawartością). Jeśli folder docelowy nie istnieje, zostanie utworzony.
 * `move_files(Fileset target_set, string destination_path) -> void`
     * Działa analogicznie do `copy_files`, ale po udanym skopiowaniu fizycznie usuwa oryginalne obiekty z ich źródłowych lokalizacji.
 * `delete_files(Fileset target_set) -> void`
-    * Bezpowrotnie usuwa z dysku wszystkie obiekty wchodzące w skład podanego zbioru `target_set`. W przypadku, gdy obiektem jest katalog, usuwany jest on rekurencyjnie wraz z całą zawartością.
+    * Bezpowrotnie usuwa z dysku wszystkie obiekty wchodzące w skład podanego zbioru `target_set`. **W przypadku, gdy obiektem jest katalog, usuwany jest on rekurencyjnie wraz z całą zawartością.**
 * `create_dir(string path) -> void`
     * Tworzy nowy, pusty folder pod wskazaną ścieżką `path`. Jeśli ścieżka zawiera nieistniejące katalogi nadrzędne, zostaną one również utworzone (odpowiednik `mkdir -p` w systemach Unix).
 * `delete_dir(string path) -> void`
     * Bezpowrotnie usuwa folder pod wskazaną ścieżką wraz z całą jego zawartością. Stanowi wygodną alternatywę dla `delete_files`, gdy chcemy usunąć konkretny katalog bez konieczności wcześniejszego skanowania go do obiektu `Fileset`.
 * `rename_file(string path, string new_name) -> void`
-    * Zmienia nazwę pliku lub katalogu znajdującego się pod wskazaną ścieżką `path` na nową nazwę `new_name` (przyjmuje samą nazwę bez ścieżki nadrzędnej).
+    * Zmienia nazwę pliku lub katalogu znajdującego się pod wskazaną ścieżką `path` na nową nazwę `new_name` (przyjmuje wyłącznie nową nazwę bazową z rozszerzeniem, bez ścieżki nadrzędnej). W celu ochrony przed przypadkową utratą danych, jeśli w danym katalogu istnieje już plik lub folder o nazwie `new_name`, interpreter przerywa operację i zgłasza błąd czasu wykonania `IOError`.
+
+**Uwaga:** Należy pamiętać, że standardowe systemy plików POSIX nie wspierają transakcyjności dla operacji masowych. Z tego powodu funkcje operujące na zbiorach wykonują się sekwencyjnie i **nie są atomowe**. Jeśli operacja na zbiorze 100 plików powiedzie się dla pierwszych 50, a przy 51. wystąpi błąd (np. brak miejsca na dysku), interpreter natychmiast przerwie dalsze działanie pętli i rzuci `IOError`. Pliki, które zostały już pomyślnie przetworzone przed wystąpieniem błędu, pozostaną w swoim nowym stanie.
 
 ---
 
@@ -356,7 +375,7 @@ Wykonuje blok kodu tak długo, jak długo podany warunek ewaluuje do `true`.
     ```
 
 #### 6.3. Pętla `foreach`
-Dedykowana, bezpieczna pętla do iterowania po obiektach wewnątrz typu `Fileset`. Pętla gwarantuje, że typem pojedynczego elementu wyciąganego ze zbioru jest zawsze obiekt `File` (tylko do odczytu).
+Dedykowana, bezpieczna pętla do iterowania po obiektach wewnątrz typu `Fileset`. Pętla gwarantuje, że typem pojedynczego elementu wyciąganego ze zbioru jest zawsze obiekt `File`.
 * *Przykład:*
     ```
     Fileset images = scan_dir("/home/user/Pictures");
@@ -488,8 +507,10 @@ Interpreter jest aplikacją konsolową. Programy mogą być odczytywane bezpośr
   `echo "print(\"Hello, World!\");" | python interpreter.py`
 
 **Wejście / Wyjście:**
-* Głównym i podstawowym źródłem kodu źródłowego dla analizatora leksykalnego jest standardowy strumień znaków (`stdin`). W przypadku podania ścieżki do pliku jako argumentu, interpreter otwiera plik i kieruje jego zawartość do głównego strumienia przetwarzania. Ponadto, w trakcie działania programu, interakcja z użytkownikiem realizowana jest za pomocą funkcji wbudowanej `input()`, która odczytuje dane z klawiatury (również poprzez `stdin`).
-* Standardowe komunikaty tekstowe generowane przez skrypt wysyłane są na standardowy strumień wyjścia (`stdout`). Wszelkie komunikaty o błędach kierowane są na oddzielny strumień błędów (`stderr`).  
+* Głównym i podstawowym źródłem kodu źródłowego dla analizatora leksykalnego jest standardowy strumień znaków (`stdin`). W przypadku podania ścieżki do pliku jako argumentu, interpreter otwiera plik i kieruje jego zawartość do głównego strumienia przetwarzania. 
+* W trakcie działania programu, interakcja z użytkownikiem realizowana jest za pomocą funkcji wbudowanej `input()`, która odczytuje dane wejściowe z klawiatury również poprzez `stdin`.
+* **Uwaga:** Należy pamiętać, że funkcja `input()` współdzieli strumień `stdin` z mechanizmem wczytywania kodu źródłowego. W przypadku uruchomienia skryptu w trybie potoku (np. `echo "input();" | python interpreter.py`), strumień `stdin` zostaje wyczerpany i zamknięty natychmiast po przekazaniu kodu do interpretera. Wywołanie `input()` w takim kontekście napotka znak końca pliku (EOF) i wygeneruje natychmiastowy błąd czasu wykonania. Z tego powodu **skrypty wymagające interakcji z użytkownikiem muszą być uruchamiane z plików źródłowych (`.loon`)**, co pozwala zachować `stdin` wyłącznie dla danych wprowadzanych z klawiatury.
+* Standardowe komunikaty tekstowe generowane przez skrypt wysyłane są na standardowy strumień wyjścia (`stdout`). Wszelkie komunikaty o błędach kierowane są na oddzielny strumień błędów (`stderr`).
 
 ---
 
