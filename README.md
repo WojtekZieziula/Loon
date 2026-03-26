@@ -126,14 +126,15 @@ Język operuje na 6 podstawowych typach danych:
 Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny całkowicie ignoruje wszystkie znaki znajdujące się po `#`, aż do napotkania znaku nowej linii, nie przekazując ich do analizatora składniowego.
 
 #### 2.5. Identyfikatory i zasady nazewnictwa
-Nazwy zmiennych oraz funkcji podlegają rygorystycznym regułom analizatora leksykalnego. Próba użycia nazwy niezgodnej z poniższymi zasadami skutkuje natychmiastowym błędem na etapie parsowania kodu:
 
-* Identyfikator może składać się wyłącznie z małych i wielkich liter alfabetu angielskiego (`a-z`, `A-Z`), cyfr (`0-9`) oraz znaku podkreślenia (`_`).
-* Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione.
+Nazwy zmiennych oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych zasad jest wyłapywane przez interpreter na różnych etapach analizy kodu, w zależności od natury błędu:
+
+* Identyfikator może składać się wyłącznie z małych i wielkich liter alfabetu angielskiego (`a-z`, `A-Z`), cyfr (`0-9`) oraz znaku podkreślenia (`_`). Użycie niedozwolonego znaku (np. `@`, `$`) skutkuje **błędem leksykalnym**.
+* Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i prowadzi do **błędu składniowego**.
 * Maksymalna długość identyfikatora wynosi **255 znaków**.
 * Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
-* Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `while`, `int`, `File`, `func`, `true`, `false`).
-* Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `scan_dir`, `to_int`, `delete_files`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania zmiennej lub funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje błąd (Redefinition of built-in identifier).
+* Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `while`, `int`, `File`, `func`, `true`, `false`). Próba użycia słowa kluczowego jako nazwy generuje **błąd składniowy**.
+* Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `scan_dir`, `to_int`, `delete_files`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania zmiennej lub funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje **błąd semantyczny** (Redefinition of built-in identifier).
 
 ---
 
@@ -143,7 +144,7 @@ Język definiuje z góry określone, dopuszczalne kombinacje typów dla operator
 
 #### 3.1. Tabela operatorów dwuargumentowych
 
-Wyrażenia arytmetyczne i logiczne mogą być grupowane za pomocą nawiasów okrągłych `( )`, co pozwala na wymuszenie niestandardowej kolejności obliczeń. W przypadku braku nawiasów, interpreter stosuje standardowe matematyczne priorytety operatorów. 
+Wyrażenia arytmetyczne i logiczne mogą być grupowane za pomocą nawiasów okrągłych `( )`, co pozwala na wymuszenie niestandardowej kolejności obliczeń. W przypadku braku nawiasów, interpreter stosuje priorytety operatorów opisane w rozdziale **3.3**. 
 
 Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub `0.0`) zawsze skutkuje natychmiastowym błędem czasu wykonania (`ArithmeticError`).
 
@@ -183,12 +184,12 @@ Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest �
 | **3** | `*`, `/` | Mnożenie i dzielenie | Lewostronna |
 | **4** | `+`, `-` | Dodawanie, odejmowanie, konkatenacja stringów, operacje na zbiorach (`Fileset`) | Lewostronna |
 | **5** | `<`, `<=`, `>`, `>=` | Operatory relacyjne | Niełączne |
-| **6** | `==`, `!=` | Operatory przyrównania | Niełączne |
+| **6** | `==`, `!=` | Operatory porównania | Niełączne |
 | **7** | `&&` | Koniunkcja logiczna | Lewostronna |
 | **8** | `\|\|` | Alternatywa logiczna | Lewostronna |
 | **9** | `=` | Przypisanie wartości do zmiennej | Prawostronna |
 
-*Przykłady*
+*Przykłady:s*
 * **Łączność lewostronna:** Operacje są grupowane od lewej do prawej. 
   Dla wyrażenia `10 - 4 - 2`, interpreter zewaluuje je jako `(10 - 4) - 2`, co da wynik `4`. 
   
@@ -324,7 +325,7 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 * `move_files(Fileset target_set, string destination_path) -> void`
     * Działa analogicznie do `copy_files`, ale po udanym skopiowaniu fizycznie usuwa oryginalne obiekty z ich źródłowych lokalizacji.
 * `delete_files(Fileset target_set) -> void`
-    * Bezpowrotnie usuwa z dysku wszystkie obiekty wchodzące w skład podanego zbioru `target_set`. **W przypadku, gdy obiektem jest katalog, usuwany jest on rekurencyjnie wraz z całą zawartością.**
+    * Bezpowrotnie usuwa z dysku wszystkie obiekty wchodzące w skład podanego zbioru `target_set`. W przypadku, gdy obiektem jest katalog, usuwany jest on rekurencyjnie wraz z całą zawartością.
 * `create_dir(string path) -> void`
     * Tworzy nowy, pusty folder pod wskazaną ścieżką `path`. Jeśli ścieżka zawiera nieistniejące katalogi nadrzędne, zostaną one również utworzone (odpowiednik `mkdir -p` w systemach Unix).
 * `delete_dir(string path) -> void`
@@ -442,7 +443,7 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
 #### 6.5. Blok `try/catch`
 Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania bez przerywania działania całego skryptu. 
 * Jeśli wewnątrz bloku `try` wystąpi błąd, wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do bloku `catch`. 
-* Blok `catch` wymaga zadeklarowania **dwóch zmiennych lokalnych**: numerycznego kodu błędu (`int`) oraz komunikatu tekstowego (`string`), np. `catch (int err_code, string err_msg)`. Stanowi to wyjątek od opisanej w rozdziale 2.2 reguły obowiązkowej inicjalizacji - interpreter automatycznie i niejawnie wstrzyknie do nich wartości błędu zrzuconego przez blok `try`. Zmienne te są widoczne tylko wewnątrz bloku `catch`.
+* Blok `catch` wymaga zadeklarowania **dwóch zmiennych lokalnych**: numerycznego kodu błędu (`int`) oraz komunikatu tekstowego (`string`), np. `catch (int err_code, string err_msg)`. Stanowi to wyjątek od opisanej w rozdziale 2.2 reguły obowiązkowej inicjalizacji - interpreter automatycznie i niejawnie wstrzyknie do nich wartości błędu rzuconego przez blok `try`. Zmienne te są widoczne tylko wewnątrz bloku `catch`.
 * Mechanizm `try/catch` przechwytuje **wyłącznie** błędy czasu wykonania. Błędy leksykalne, składniowe i semantyczne zawsze przerywają kompilację.
 
 * *Przykład:*
@@ -457,7 +458,7 @@ Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania 
         } else if (err_code == 3) {
             print("Błąd: Folder nie istnieje lub plik jest zablokowany.");
         } else {
-            print("Wystąpił nieoczekiwany błąd (Kod " + to_string(err_code) + "): " + err_msg);
+            print("Wystąpił nieoczekiwany błąd: " + err_msg);
         }
     }
     ```
@@ -518,7 +519,7 @@ Język **nie wymaga definiowania głównej funkcji `main`**.
 * Wykonywanie programu rozpoczyna się od pierwszej globalnej instrukcji napotkanej w pliku i postępuje sekwencyjnie z góry na dół. 
 * Plik źródłowy może zawierać dowolną mieszankę definicji funkcji oraz instrukcji globalnych. Zgodnie z zasadą sekwencyjnego wykonywania kodu, funkcja musi zostać zdefiniowana w pliku powyżej miejsca, w którym następuje jej pierwsze wywołanie. W przeciwnym razie analizator semantyczny zgłosi błąd użycia nieznanego identyfikatora.
 
-**Sposób uruchomienia:**
+**Sposób uruchomienia**
 Interpreter jest aplikacją konsolową. Programy mogą być odczytywane bezpośrednio ze strumienia wejściowego lub z zapisanych plików tekstowych z rozszerzeniem `.loon`.
 
 *Przykłady:*
@@ -695,7 +696,7 @@ if (!success) {
 
 ### 10. Architektura i sposób realizacji
 
-Interpreter języka Loon został zaprojektowany w oparciu o klasyczną architekturę potokową - kod przechodzi przez każdy kolejny moduł, co pozwala na oddzielenie jego analizy od fizycznego wykonania.
+Interpreter języka Loon został zaprojektowany w oparciu o architekturę potokową - kod przechodzi przez każdy kolejny moduł, co pozwala na oddzielenie jego analizy od fizycznego wykonania.
 
 1. **Czytnik strumienia (Stream Reader):** Odpowiada za dostarczanie lekserowi znaków UTF-8 wraz z ich pełną lokalizacją. Czytnik śledzi jednocześnie trzy parametry: indeks bezwzględny (offset od początku strumienia) oraz współrzędne czytelne dla człowieka (numer wiersza i kolumny). Implementuje mechanizm "lookahead", niezbędny do rozpoznawania operatorów złożonych.
 2. **Analizator leksykalny (Lexer):** Realizuje proces leniwej tokenizacji, wykorzystuje zasadę Maximal Munch. Produkuje obiekty klasy Token, które przechowują typ, wartość oraz precyzyjną lokalizację (linia/kolumna).
@@ -721,7 +722,9 @@ W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następuj�
 1. **Testy jednostkowe:** 
    * Testowanie Lexera pod kątem poprawnego dzielenia trudnych ciągów znaków na tokeny.
    * Testowanie odwzorowania reguł EBNF w Parserze.
-2. **Testy negatywne:** * Przygotowanie bazy błędnych skryptów (niepoprawne typy, brak klamer, wywołania nieistniejących funkcji) w celu weryfikacji komunikatów o błędach i mechanizmu akumulacji błędów.
-3. **Testy integracyjne:** * Uruchamianie kompletnych skryptów .loon na przygotowanym środowisku testowym.
+2. **Testy negatywne:** 
+   * Przygotowanie bazy błędnych skryptów (niepoprawne typy, brak klamer, wywołania nieistniejących funkcji) w celu weryfikacji komunikatów o błędach i mechanizmu akumulacji błędów.
+3. **Testy integracyjne:** 
+   * Uruchamianie kompletnych skryptów .loon na przygotowanym środowisku testowym.
    * Porównywanie stanu fizycznego katalogów i plików przed i po uruchomieniu skryptu.
    * Weryfikacja kodów błędów czasu wykonania przy braku uprawnień lub braku miejsca na dysku.
