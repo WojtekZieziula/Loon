@@ -640,3 +640,88 @@ literal          = int_literal
                  | string_literal ;
 ```
 
+#### 9.3. Przykładowy skrypt
+
+```
+func log_event(string msg, int level = 1) -> void {
+    if (level >= 2) {
+        print("[CRITICAL] " + msg);
+    } else {
+        print("[INFO] " + msg);
+    }
+}
+
+# Głównym zadaniem tej funkcji jest pokazanie, że rekurencja jest obsługiwana zgodnie 
+# z wymaganiami, jednak nie ma ona w tym wypadku za dużo sensu programistycznego
+
+func check_depth(int current) -> int {
+    if (current <= 0) { return 0; }
+    return 1 + check_depth(current - 1);
+}
+
+func cleanup_logs(string path) -> bool {
+    try {
+        Fileset logs = scan_dir(path, 0);
+        Fileset old_logs = filter_by_name(logs, "old_");
+        
+        # total służy do demonstracji, że wielokrotne przypisanie działa
+        int total = 0;
+        int deleted = total = old_logs.count;
+
+        foreach (File f in old_logs) {
+            if (f.size < 1024) {
+                delete_file(f);
+            }
+        }
+        
+        log_event("Oczyszczono " + to_string(deleted) + " logów.", 1);
+        return true;
+
+    } catch (int code, string msg) {
+        log_event("Błąd krytyczny: " + msg, 2);
+        return false;
+    }
+}
+
+string target = "/var/log/app";
+bool success = cleanup_logs(target);
+
+if (!success) {
+    print("Proces zakończony niepowodzeniem.");
+}
+```
+
+---
+
+### 10. Architektura i sposób realizacji
+
+Interpreter języka Loon został zaprojektowany w oparciu o klasyczną architekturę potokową - kod przechodzi przez każdy kolejny moduł, co pozwala na oddzielenie jego analizy od fizycznego wykonania.
+
+1. **Czytnik strumienia (Stream Reader):** Odpowiada za dostarczanie lekserowi znaków UTF-8 wraz z ich pełną lokalizacją. Czytnik śledzi jednocześnie trzy parametry: indeks bezwzględny (offset od początku strumienia) oraz współrzędne czytelne dla człowieka (numer wiersza i kolumny). Implementuje mechanizm "lookahead", niezbędny do rozpoznawania operatorów złożonych.
+2. **Analizator leksykalny (Lexer):** Realizuje proces leniwej tokenizacji, wykorzystuje zasadę Maximal Munch. Produkuje obiekty klasy Token, które przechowują typ, wartość oraz precyzyjną lokalizację (linia/kolumna).
+3. **Analizator składniowy (Parser):** Przetwarza strumień tokenów zgodnie z gramatyką EBNF i buduje AST. Stosuje mechanizm akumulacji błędów, pozwalający na kontynuowanie analizy po napotkaniu usterki składniowej.
+4. **Analizator semantyczny:** Moduł weryfikujący "sens" programu. Sprawdza zgodność typów, poprawność deklaracji w zasięgach oraz waliduje reguły L-Value (blokada przypisań do wyników funkcji lub właściwości tylko do odczytu).
+5. **Interpreter (Visitor):** Odpowiada za fizyczne wykonanie skryptu. Przechodzi po węzłach drzewa AST wykorzystując wzorzec projektowy Visitor oraz wykonuje logikę zawartą w węzłach wywołując odpowiednie akcje w środowisku uruchomieniowym. 
+
+---
+
+### 11. Struktury danych i formy pośrednie
+
+W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następujące struktury danych:
+
+1. **Abstrakcyjne Drzewo Składniowe (AST)** Jest to kluczowa struktura danych w systemie. Parser zamienia liniowy strumień tokenów na drzewo, gdzie każdy węzeł jest obiektem reprezentującym instrukcję (np. `WhileNode`, `IfNode`) lub wyrażenie (np. `BinaryOpNode`).
+2. **Tablica Symboli:** Struktura oparta na stosie słowników (Hash Maps). Przechowuje informacje o zadeklarowanych zmiennych i funkcjach w danym zasięgu. Pozwala na szybkie wyszukiwanie wartości oraz realizację mechanizmu przysłaniania zmiennych.
+3. **Token:** Podstawowa struktura leksykalna. Przechowuje typ jednostki (np. `KEYWORD`), jej wartość tekstową oraz trzy parametry lokalizacji (offset, linia, kolumna), co umożliwia precyzyjne wskazywanie miejsca błędu.
+4. **Zbiory Fileset:** Wewnętrznie implementowane jako natywne zbiory ścieżek bezwzględnych. Gwarantuje to unikalność plików w kolekcji oraz wysoką wydajność operacji matematycznych na zbiorach.
+
+---
+
+### 12. Sposób testowania
+
+1. **Testy jednostkowe:** 
+   * Testowanie Lexera pod kątem poprawnego dzielenia trudnych ciągów znaków na tokeny.
+   * Testowanie odwzorowania reguł EBNF w Parserze.
+2. **Testy negatywne:** * Przygotowanie bazy błędnych skryptów (niepoprawne typy, brak klamer, wywołania nieistniejących funkcji) w celu weryfikacji komunikatów o błędach i mechanizmu akumulacji błędów.
+3. **Testy integracyjne:** * Uruchamianie kompletnych skryptów .loon na przygotowanym środowisku testowym.
+   * Porównywanie stanu fizycznego katalogów i plików przed i po uruchomieniu skryptu.
+   * Weryfikacja kodów błędów czasu wykonania przy braku uprawnień lub braku miejsca na dysku.
