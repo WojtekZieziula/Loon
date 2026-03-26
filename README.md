@@ -44,10 +44,11 @@ Język operuje na 6 podstawowych typach danych:
 
 3. **`bool`** 
    * Przyjmuje wyłącznie wartości `true` lub `false`.
-   * **Rzutowanie niejawne:** Dla wygody programisty język dopuszcza niejawne rzutowanie wewnątrz warunków instrukcji `if` oraz `while`:
+   * **Rzutowanie niejawne:** Dla wygody programisty język dopuszcza niejawne rzutowanie wewnątrz warunków instrukcji `if` oraz `while`, a także dla wszystkich operandów operatorów logicznych (`&&`, `||`, `!`):
       * Typy liczbowe (`int`, `float`) - wartość `0` (lub `0.0`) ewaluuje do `false`, każda inna do `true`.
       * Typ `string` - pusty ciąg znaków `""` ewaluuje do `false`, każdy inny do `true`.
       * Typ `Fileset` - pusty zbiór (`.count == 0`) ewaluuje do `false`, zbiór posiadający elementy do `true`.
+      * Typ `File` - zawsze ewaluuje do `true` (istnienie obiektu jest równoznaczne z prawdą)
 
 4. **`string`**
    * Ograniczony obustronnie cudzysłowem, np. `"text"`.
@@ -156,7 +157,7 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych. |
 | `int` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja lewego operandu (`int`) do `float` przed porównaniem. |
 | `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja prawego operandu (`int`) do `float` przed porównaniem. |
-| `bool` | `&&`, `\|\|` | `bool` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. |
+| `dowolny typ` | `&&`, `\|\|` | `dowolny typ` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. Interpreter niejawnie rzutuje operandy na typ `bool` przed dokonaniem ewaluacji |
 | `string` | `+` | `string` | `string` | Konkatenacja dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
 | `File` | `==`, `!=` | `File` | `bool` | Sprawdzenie tożsamości dwóch plików. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
@@ -169,7 +170,7 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 
 #### 3.2. Operatory jednoargumentowe
 * `-` (Negacja arytmetyczna): Dostępna dla typów `int` oraz `float`.
-* `!` (Negacja logiczna): Dostępna dla typu `bool`. Zamienia `true` na `false` i odwrotnie.
+* `!` (Negacja logiczna): : Dostępna dla **dowolnego typu**. Interpreter najpierw ewaluuje wartość argumentu do typu bool, a następnie odwraca jej stan - zamienia true na false i odwrotnie (na przykład !"" zwróci `true`, natomiast !file zwróci `false`).
 
 #### 3.3. Hierarchia i priorytety operatorów
 
@@ -221,6 +222,7 @@ Język pozwala na definiowanie własnych podprogramów w postaci funkcji. Ze wzg
 
 #### 4.1. Deklaracja i wywoływanie
 Definicja funkcji rozpoczyna się od słowa kluczowego `func`, po którym następuje unikalna nazwa funkcji, lista parametrów w nawiasach okrągłych oraz typ zwracany poprzedzony znakiem strzałki `->`. Ciało funkcji znajduje się w nawiasach klamrowych. Funkcja niebędąca typu `void` musi zakończyć się instrukcją `return` zwracającą wartość zgodną z deklaracją.
+
 * *Przykład:*
     ```
     func sum(int a, int b) -> int {
@@ -229,6 +231,21 @@ Definicja funkcji rozpoczyna się od słowa kluczowego `func`, po którym nastę
     }
     
     int calculations = sum(5, 10);
+    ```
+
+W przypadku funkcji typu `void`, instrukcja zwrotu na końcu bloku nie jest wymagana. Programista może jednak w dowolnym miejscu ciała funkcji `void` użyć pustej instrukcji `return`, aby natychmiastowo przerwać jej wykonywanie i wrócić do miejsca wywołania.
+
+* *Przykład*
+    ```
+    func print_file_info(File f) -> void {
+        if (f.is_dir) {
+            print("Obiekt jest katalogiem.");
+            return; 
+        }
+        
+        print("Nazwa pliku: " + f.fullname);
+        print("Rozmiar: " + to_string(f.size) + " bajtów");
+    }
     ```
 
 #### 4.2. Przekazywanie argumentów
@@ -495,7 +512,11 @@ Język standaryzuje błędy czasu wykonania za pomocą 6 głównych kodów:
 
 ---
 
-### 8. Sposób uruchomienia i Wejście/Wyjście
+### 8. Struktura programu, uruchomienie i wejście/wyjście
+
+Język **nie wymaga definiowania głównej funkcji `main`**. 
+* Wykonywanie programu rozpoczyna się od pierwszej globalnej instrukcji napotkanej w pliku i postępuje sekwencyjnie z góry na dół. 
+* Plik źródłowy może zawierać dowolną mieszankę definicji funkcji oraz instrukcji globalnych. Zgodnie z zasadą sekwencyjnego wykonywania kodu, funkcja musi zostać zdefiniowana w pliku powyżej miejsca, w którym następuje jej pierwsze wywołanie. W przeciwnym razie analizator semantyczny zgłosi błąd użycia nieznanego identyfikatora.
 
 **Sposób uruchomienia:**
 Interpreter jest aplikacją konsolową. Programy mogą być odczytywane bezpośrednio ze strumienia wejściowego lub z zapisanych plików tekstowych z rozszerzeniem `.loon`.
@@ -523,12 +544,12 @@ Specyfikacja gramatyki została podzielona na dwie warstwy: poziom leksyki oraz 
 Poniższe produkcje definiują tokeny rozpoznawane przez analizator leksykalny. Białe znaki (spacje, tabulacje, znaki nowej linii) są przez lekser ignorowane, z wyjątkiem ich występowania wewnątrz ciągów tekstowych.
 
 ```ebnf
+identifier      = letter, { letter | digit | "_" } ;
+
 int_literal     = "0" | (non_zero_digit, { digit }) ;
 float_literal   = int_literal, ".", digit, { digit } ;
 bool_literal    = "true" | "false" ;
 string_literal  = '"', { string_char }, '"' ;
-
-identifier      = letter, { letter | digit | "_" } ;
 
 type            = "int" | "float" | "bool" | "string" 
                 | "File" | "Fileset" | "void" ;
@@ -537,18 +558,85 @@ keyword         = "if" | "else" | "while" | "foreach" | "in"
                 | "break" | "continue" | "try" | "catch" 
                 | "func" | "return" ;
 
-digit           = "0" | non_zero_digit ;
-non_zero_digit  = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
-letter          = "[a-z]" | "[A-Z]" ;
-
-string_char     = escape_char | ? any UTF-8 character except '"' and newline ? ;
-escape_char     = '\"' | '\\' | '\n' | '\t' ;
-
 operator        = "+" | "-" | "*" | "/" | "==" | "!=" | "="
                 | "<" | "<=" | ">" | ">=" | "&&" | "||" | "!" ;
 
 punctuation     = "(" | ")" | "{" | "}" | "," | ";" | "." | "->" ;
 
 comment         = "#", { ? any UTF-8 character except newline ? } ;
+
+string_char     = escape_char | ? any UTF-8 character except '"' and newline ? ;
+escape_char     = '\"' | '\\' | '\n' | '\t' ;
+
+digit           = "0" | non_zero_digit ;
+non_zero_digit  = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+letter          = "[a-z]" | "[A-Z]" ;
+```
+
+#### 9.2. Poziom składni
+
+Poniższe produkcje definiują gramatykę bezkontekstową języka, wykorzystywaną przez analizator składniowy do budowy drzewa AST.
+
+```ebnf
+program          = { statement | function_def } ;
+
+function_def     = "func", identifier, "(", [ parameters ], ")", "->", type, block ;
+parameters       = parameter, { ",", parameter } ;
+parameter        = type, identifier, [ "=", expression ] ;
+
+block            = "{", { statement }, "}" ;
+
+statement        = block
+                 | if_stmt
+                 | while_stmt
+                 | foreach_stmt
+                 | try_catch_stmt
+                 | return_stmt
+                 | break_stmt
+                 | continue_stmt
+                 | declaration_stmt
+                 | assignment_stmt
+                 | expression_stmt ;
+
+if_stmt          = "if", "(", expression, ")", block, 
+                   { "else", "if", "(", expression, ")", block }, 
+                   [ "else", block ] ;
+                   
+while_stmt       = "while", "(", expression, ")", block ;
+
+foreach_stmt     = "foreach", "(", type, identifier, "in", expression, ")", block ;
+
+try_catch_stmt   = "try", block, "catch", "(", "int", identifier, ",", "string", identifier, ")", block ;
+
+return_stmt      = "return", [ expression ], ";" ;
+break_stmt       = "break", ";" ;
+continue_stmt    = "continue", ";" ;
+
+declaration_stmt = type, identifier, "=", expression, ";" ;
+assignment_stmt  = assignment, ";" ;
+assignment       = postfix, "=", ( assignment | expression ) ;
+expression_stmt  = expression, ";" ;
+
+expression       = logic_or ;
+logic_or         = logic_and,      { "||", logic_and } ;
+logic_and        = equality,       { "&&", equality } ;
+equality         = relational,     [ ("==" | "!="), relational ] ;
+relational       = additive,       [ ("<" | "<=" | ">" | ">="), additive ] ;
+additive         = multiplicative, { ("+" | "-"), multiplicative } ;
+multiplicative   = unary,          { ("*" | "/"), unary } ;
+unary            = { "-" | "!" }, postfix ;
+
+postfix          = primary, { ( ".", identifier ) | ( "(", [ arguments ], ")" ) } ;
+
+primary          = literal
+                 | "(", expression, ")"
+                 | identifier ;
+
+arguments        = expression, { ",", expression } ;
+
+literal          = int_literal 
+                 | float_literal 
+                 | bool_literal 
+                 | string_literal ;
 ```
 
