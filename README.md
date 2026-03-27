@@ -90,7 +90,7 @@ Język operuje na 6 podstawowych typach danych:
 * Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji. Zapobiega to błędom semantycznym związanym z użyciem niezainicjowanej pamięci.
     * *Poprawnie:* `int x = 5;`
     * *Niepoprawnie (Błąd składniowy):* `int x;`
-* Jedynymi miejscami w języku, w których zmienna jest deklarowana bez jawnego użycia operatora przypisania `=`, są parametry w definicjach funkcji (np. `func(int a)`) oraz zmienne przechwytujące w bloku błędów (np. `catch(int err_code, string err_msg)`). W tych dwóch specyficznych przypadkach niejawnej inicjalizacji bezpiecznymi wartościami dokonuje sam interpreter w momencie wywołania.
+* Jedynymi miejscami w języku, w których zmienna jest deklarowana bez jawnego użycia operatora przypisania `=`, są parametry w definicjach funkcji (np. `my_function(int a)`) oraz zmienne przechwytujące w bloku błędów (np. `catch(int err_code, string err_msg)`). W tych dwóch specyficznych przypadkach niejawnej inicjalizacji bezpiecznymi wartościami dokonuje sam interpreter w momencie wywołania.
 * Zadeklarowanej zmiennej można wielokrotnie przypisywać nową wartość, pod warunkiem zachowania zgodności typu. Należy jednak pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone) są **niemutowalne**:
     * **Typy proste:** Operacja przypisania nowej wartości (np. `tekst = tekst + "a"`) polega na wygenerowaniu i powiązaniu zmiennej z zupełnie nowym obiektem w pamięci.
     * **Typy złożone:** Atrybuty obiektu `File` są tylko do odczytu. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz funkcji filtrujących) zawsze generują i zwracają nowy obiekt zbioru, pozostawiając oryginalne zbiory nienaruszone.
@@ -100,7 +100,7 @@ Język operuje na 6 podstawowych typach danych:
         counter = "one";            # Błąd semantyczny - niezgodność typów
         ```
 #### 2.3. Zasięg widoczności i przykrywanie zmiennych
-* Czas życia i widoczność zmiennej są ograniczone do bloku kodu, w którym została zadeklarowana. Blok kodu wyznaczają nawiasy klamrowe `{ }`. Zmienne deklarowane poza jakimkolwiek blokiem są zmiennymi globalnymi całego skryptu.
+* Czas życia i widoczność zmiennej są ograniczone do bloku kodu, w którym została zadeklarowana. Blok kodu wyznaczają nawiasy klamrowe `{ }`.
     * *Przykład:*
         ```
         int x = 5;
@@ -133,7 +133,7 @@ Nazwy zmiennych oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych
 * Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i prowadzi do **błędu składniowego**.
 * Maksymalna długość identyfikatora wynosi **255 znaków**.
 * Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
-* Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `while`, `int`, `File`, `func`, `true`, `false`). Próba użycia słowa kluczowego jako nazwy generuje **błąd składniowy**.
+* Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `while`, `int`, `File`, `true`, `false`). Próba użycia słowa kluczowego jako nazwy generuje **błąd składniowy**.
 * Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `scan_dir`, `to_int`, `delete_files`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania zmiennej lub funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje **błąd semantyczny** (Redefinition of built-in identifier).
 
 ---
@@ -222,23 +222,25 @@ Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Je
 Język pozwala na definiowanie własnych podprogramów w postaci funkcji. Ze względu na silne i statyczne typowanie, każda funkcja musi jawnie określać typy przyjmowanych argumentów oraz typ zwracanej wartości (lub typ `void`, jeśli nie zwraca żadnej wartości).
 
 #### 4.1. Deklaracja i wywoływanie
-Definicja funkcji rozpoczyna się od słowa kluczowego `func`, po którym następuje unikalna nazwa funkcji, lista parametrów w nawiasach okrągłych oraz typ zwracany poprzedzony znakiem strzałki `->`. Ciało funkcji znajduje się w nawiasach klamrowych. Funkcja niebędąca typu `void` musi zakończyć się instrukcją `return` zwracającą wartość zgodną z deklaracją.
+Definicja funkcji rozpoczyna się bezpośrednio od unikalnej nazwy, po której następuje lista parametrów w nawiasach okrągłych. Jeśli funkcja zwraca wartość, typ zwracany podawany jest za nawiasami. Ciało funkcji znajduje się w nawiasach klamrowych. 
+Funkcja deklarująca zwracany typ musi zakończyć się instrukcją `return` zwracającą wartość zgodną z deklaracją.
 
 * *Przykład:*
     ```
-    func sum(int a, int b) -> int {
+    sum(int a, int b) int {
         int result = a + b;
         return result;
     }
     
+    # Wywołanie wewnątrz innej funkcji
     int calculations = sum(5, 10);
     ```
 
-W przypadku funkcji typu `void`, instrukcja zwrotu na końcu bloku nie jest wymagana. Programista może jednak w dowolnym miejscu ciała funkcji `void` użyć pustej instrukcji `return`, aby natychmiastowo przerwać jej wykonywanie i wrócić do miejsca wywołania.
+W przypadku, gdy funkcja nie zwraca żadnej wartości (odpowiednik typu `void` z innych języków), programista pomija deklarację typu przed nawiasem klamrowym. Instrukcja zwrotu na końcu takiego bloku nie jest wymagana. Można jednak w dowolnym miejscu użyć pustej instrukcji `return;`, aby natychmiastowo przerwać wykonywanie funkcji.
 
 * *Przykład*
     ```
-    func print_file_info(File f) -> void {
+    print_file_info(File f) {
         if (f.is_dir) {
             print("Obiekt jest katalogiem.");
             return; 
@@ -266,7 +268,7 @@ Aby jednak zrekompensować ten brak i zapewnić elastyczność, język obsługuj
 * Jeśli podczas wywołania funkcji programista pominie argument opcjonalny, interpreter automatycznie podstawi jego domyślną wartość.
 * *Przykład:*
     ```
-    func scan(string path, bool count_hidden_files = false) -> Fileset {
+    scan(string path, bool count_hidden_files = false) Fileset {
         # Ciało funkcji
     }
     
@@ -283,54 +285,54 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 
 #### 5.1. Operacje wejścia/wyjścia
 
-* `print(string message) -> void`
+* `print(string message)`
     * Wypisuje podany ciąg znaków na standardowe wyjście, dodając na końcu znak nowej linii.
-* `input(string prompt = "") -> string`
+* `input(string prompt = "") string`
     * Zatrzymuje wykonywanie skryptu i oczekuje na wprowadzenie tekstu przez użytkownika ze standardowego wejścia (aż do wciśnięcia klawisza Enter). 
     * Opcjonalny parametr `prompt` pozwala na wyświetlenie ciągu znaków (np. `"Podaj ścieżkę: "`) przed oczekiwaniem na wpis.
     * Funkcja zawsze zwraca wprowadzony ciąg znaków jako `string`. Aby wczytać liczbę, programista musi użyć jawnego rzutowania, np.: `int limit = to_int(input("Podaj limit plików: "));`
 
 #### 5.2. Operacje na obiektach typu File
 
-* `get_file(string path) -> File`
+* `get_file(string path) File`
     * Zwraca obiekt `File` będący snapshotem pliku lub katalogu pod wskazaną ścieżką. Jeśli podana ścieżka nie istnieje, interpreter rzuca natychmiastowy błąd czasu wykonania.
-* `delete_file(File target) -> void`
+* `delete_file(File target)`
     * Usuwa z dysku pojedynczy, wskazany plik (lub rekurencyjnie katalog).
-* `copy_file(File target, string dest_dir) -> void`
+* `copy_file(File target, string dest_dir)`
     * Kopiuje wskazany plik do podanego katalogu docelowego.
-* `move_file(File target, string dest_dir) -> void`
+* `move_file(File target, string dest_dir)`
     * Przenosi wskazany plik do podanego katalogu docelowego.
 
 #### 5.3. Skanowanie i zarządzanie zbiorem
 
-* `scan_dir(string path, int max_depth = 0) -> Fileset`
+* `scan_dir(string path, int max_depth = 0) Fileset`
     * Skanuje katalog pod podaną ścieżką `path` i zwraca obiekt `Fileset` zawierający reprezentację znalezionych w nim plików i podkatalogów.
     * Parametr opcjonalny `max_depth` określa maksymalną głębokość przeszukiwania podkatalogów:
         * `0` (domyślnie): skanuje pliki i foldery wyłącznie w bezpośrednio podanej ścieżce (bez wchodzenia do podkatalogów).
         * `> 0`: określa ile poziomów podkatalogów funkcja ma przeszukać (np. `1` oznacza wejście tylko jeden poziom w dół).
         * `-1`: oznacza brak limitu głębokości (pełne, rekursywne przeszukanie całego drzewa katalogów).
-* `filter_dirs(Fileset target_set) -> Fileset`
+* `filter_dirs(Fileset target_set) Fileset`
     * Zwraca nowy zbiór zawierający wyłącznie te obiekty ze zbioru źródłowego, które są katalogami (`.is_dir == true`).
-* `filter_by_name(Fileset target_set, string phrase) -> Fileset`
+* `filter_by_name(Fileset target_set, string phrase) Fileset`
     * Zwraca nowy zbiór zawierający tylko te obiekty, których nazwa bazowa (`.name`) zawiera podaną frazę `phrase`. Dotyczy to zarówno plików, jak i katalogów.
-* `filter_by_ext(Fileset target_set, string extension) -> Fileset`
+* `filter_by_ext(Fileset target_set, string extension) Fileset`
     * Zwraca nowy zbiór zawierający wyłącznie obiekty, których rozszerzenie (`.ext`) jest dokładnie równe podanemu ciągowi znaków (np. `".pdf"`).
-* `filter_by_size(Fileset target_set, int min_bytes, int max_bytes = -1) -> Fileset`
+* `filter_by_size(Fileset target_set, int min_bytes, int max_bytes = -1) Fileset`
     * Zwraca zbiór obiektów, których rozmiar w bajtach jest większy bądź równy `min_bytes`. Jeśli podano `max_bytes`, rozmiar musi być również mniejszy bądź równy tej wartości.
 
 #### 5.4. Fizyczne operacje na plikach i katalogach
 
-* `copy_files(Fileset target_set, string destination_path) -> void`
+* `copy_files(Fileset target_set, string destination_path)`
     * Kopiuje wszystkie obiekty ze zbioru `target_set` do fizycznego folderu wskazanego w `destination_path`. Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą swoją zawartością). Jeśli folder docelowy nie istnieje, zostanie utworzony.
-* `move_files(Fileset target_set, string destination_path) -> void`
+* `move_files(Fileset target_set, string destination_path)`
     * Działa analogicznie do `copy_files`, ale po udanym skopiowaniu fizycznie usuwa oryginalne obiekty z ich źródłowych lokalizacji.
-* `delete_files(Fileset target_set) -> void`
+* `delete_files(Fileset target_set)`
     * Bezpowrotnie usuwa z dysku wszystkie obiekty wchodzące w skład podanego zbioru `target_set`. W przypadku, gdy obiektem jest katalog, usuwany jest on rekurencyjnie wraz z całą zawartością.
-* `create_dir(string path) -> void`
+* `create_dir(string path)`
     * Tworzy nowy, pusty folder pod wskazaną ścieżką `path`. Jeśli ścieżka zawiera nieistniejące katalogi nadrzędne, zostaną one również utworzone (odpowiednik `mkdir -p` w systemach Unix).
-* `delete_dir(string path) -> void`
+* `delete_dir(string path)`
     * Bezpowrotnie usuwa folder pod wskazaną ścieżką wraz z całą jego zawartością. Stanowi wygodną alternatywę dla `delete_files`, gdy chcemy usunąć konkretny katalog bez konieczności wcześniejszego skanowania go do obiektu `Fileset`.
-* `rename_file(string path, string new_name) -> void`
+* `rename_file(string path, string new_name)`
     * Zmienia nazwę pliku lub katalogu znajdującego się pod wskazaną ścieżką `path` na nową nazwę `new_name` (przyjmuje wyłącznie nową nazwę bazową z rozszerzeniem, bez ścieżki nadrzędnej). W celu ochrony przed przypadkową utratą danych, jeśli w danym katalogu istnieje już plik lub folder o nazwie `new_name`, interpreter przerywa operację i zgłasza błąd czasu wykonania `IOError`.
 
 **Uwaga:** Należy pamiętać, że standardowe systemy plików POSIX nie wspierają transakcyjności dla operacji masowych. Z tego powodu funkcje operujące na zbiorach wykonują się sekwencyjnie i **nie są atomowe**. Jeśli operacja na zbiorze 100 plików powiedzie się dla pierwszych 50, a przy 51. wystąpi błąd (np. brak miejsca na dysku), interpreter natychmiast przerwie dalsze działanie pętli i rzuci `IOError`. Pliki, które zostały już pomyślnie przetworzone przed wystąpieniem błędu, pozostaną w swoim nowym stanie.
@@ -515,24 +517,36 @@ Język standaryzuje błędy czasu wykonania za pomocą 6 głównych kodów:
 
 ### 8. Struktura programu, uruchomienie i wejście/wyjście
 
-Język **nie wymaga definiowania głównej funkcji `main`**. 
-* Wykonywanie programu rozpoczyna się od pierwszej globalnej instrukcji napotkanej w pliku i postępuje sekwencyjnie z góry na dół. 
-* Plik źródłowy może zawierać dowolną mieszankę definicji funkcji oraz instrukcji globalnych. Zgodnie z zasadą sekwencyjnego wykonywania kodu, funkcja musi zostać zdefiniowana w pliku powyżej miejsca, w którym następuje jej pierwsze wywołanie. W przeciwnym razie analizator semantyczny zgłosi błąd użycia nieznanego identyfikatora.
+* Język nie dopuszcza istnienia instrukcji globalnych - cały kod wykonywalny musi być wewnątrz definicji funkcji (niekoniecznie musi to być jedna funkcja).
+* Interpreter jest aplikacją konsolową. Aby wykonać logikę zawartą w skrypcie, użytkownik musi wywołać interpreter, wskazując plik źródłowy, nazwę funkcji (stanowiącą punkt wejścia) oraz ewentualne argumenty, które ta funkcja przyjmuje.
 
-**Sposób uruchomienia**
-Interpreter jest aplikacją konsolową. Programy mogą być odczytywane bezpośrednio ze strumienia wejściowego lub z zapisanych plików tekstowych z rozszerzeniem `.loon`.
+*Format wywołania:*
+`python interpreter.py <plik.loon> <nazwa_funkcji> [argument1] [argument2] ...`
 
-*Przykłady:*
-* Wykonanie skryptu z pliku: 
-  `python interpreter.py skrypt.loon`
-* Przekazanie kodu źródłowego przez strumień wejściowy (pipe): 
-  `echo "print(\"Hello, World!\");" | python interpreter.py`
+*Przykłady uruchomienia:*
+* Uruchomienie funkcji `cleanup_logs` z argumentem ścieżki:
+  `python interpreter.py tasks.loon cleanup_logs "/var/log/app"`
+* Uruchomienie bezargumentowej funkcji `show_help`:
+  `python interpreter.py tasks.loon show_help`
 
-**Wejście / Wyjście:**
-* Głównym i podstawowym źródłem kodu źródłowego dla analizatora leksykalnego jest standardowy strumień znaków (`stdin`). W przypadku podania ścieżki do pliku jako argumentu, interpreter otwiera plik i kieruje jego zawartość do głównego strumienia przetwarzania. 
-* W trakcie działania programu, interakcja z użytkownikiem realizowana jest za pomocą funkcji wbudowanej `input()`, która odczytuje dane wejściowe z klawiatury również poprzez `stdin`.
-* **Uwaga:** Należy pamiętać, że funkcja `input()` współdzieli strumień `stdin` z mechanizmem wczytywania kodu źródłowego. W przypadku uruchomienia skryptu w trybie potoku (np. `echo "input();" | python interpreter.py`), strumień `stdin` zostaje wyczerpany i zamknięty natychmiast po przekazaniu kodu do interpretera. Wywołanie `input()` w takim kontekście napotka znak końca pliku (EOF) i wygeneruje natychmiastowy błąd czasu wykonania. Z tego powodu **skrypty wymagające interakcji z użytkownikiem muszą być uruchamiane z plików źródłowych (`.loon`)**, co pozwala zachować `stdin` wyłącznie dla danych wprowadzanych z klawiatury.
-* Standardowe komunikaty tekstowe generowane przez skrypt wysyłane są na standardowy strumień wyjścia (`stdout`). Wszelkie komunikaty o błędach kierowane są na oddzielny strumień błędów (`stderr`).
+* Jeśli użytkownik uruchomi interpreter podając wyłącznie ścieżkę do pliku `.loon` (bez wskazania punktu wejścia), program nie wykona żadnego kodu. Zamiast tego przeanalizuje plik i wypisze na standardowe wyjście (`stdout`) czytelną listę wszystkich dostępnych w skrypcie funkcji wraz z ich sygnaturami (typami przyjmowanych parametrów oraz typem zwracanym).
+
+*Format wywołania:* 
+`python interpreter.py <plik.loon>`
+   
+*Przykład uruchomienia:*
+`python interpreter.py tasks.loon`
+  
+Oczekiwane wyjście (stdout):
+```text
+Functions defined in tasks.loon:
+- log_event(string msg, int level)
+- check_depth(int current) int
+- cleanup_logs(string path) bool
+```
+
+* Ze względu na specyfikę wiersza poleceń systemu operacyjnego, funkcje wywoływane bezpośrednio z konsoli mogą przyjmować wyłącznie argumenty typów prostych (`string`, `int`, `float`, `bool`). Argumenty przekazane w konsoli jako tekst są automatycznie rzutowane przez interpreter na typy zgodne z sygnaturą wywoływanej funkcji (np. argument `"15"` zostanie rzutowany na `int`, jeśli funkcja takiego oczekuje). 
+* Próba wywołania z poziomu konsoli funkcji, która wymaga argumentu typu złożonego (`File` lub `Fileset`), skutkuje błędem semantycznym. 
 
 ---
 
@@ -553,16 +567,16 @@ bool_literal    = "true" | "false" ;
 string_literal  = '"', { string_char }, '"' ;
 
 type            = "int" | "float" | "bool" | "string" 
-                | "File" | "Fileset" | "void" ;
+                | "File" | "Fileset" ;
 
 keyword         = "if" | "else" | "while" | "foreach" | "in" 
                 | "break" | "continue" | "try" | "catch" 
-                | "func" | "return" ;
+                | "return" ;
 
 operator        = "+" | "-" | "*" | "/" | "==" | "!=" | "="
                 | "<" | "<=" | ">" | ">=" | "&&" | "||" | "!" ;
 
-punctuation     = "(" | ")" | "{" | "}" | "," | ";" | "." | "->" ;
+punctuation     = "(" | ")" | "{" | "}" | "," | ";" | "." ;
 
 comment         = "#", { ? any UTF-8 character except newline ? } ;
 
@@ -579,9 +593,9 @@ letter          = "[a-z]" | "[A-Z]" ;
 Poniższe produkcje definiują gramatykę bezkontekstową języka, wykorzystywaną przez analizator składniowy do budowy drzewa AST.
 
 ```ebnf
-program          = { statement | function_def } ;
+program          = { function_def } ;
 
-function_def     = "func", identifier, "(", [ parameters ], ")", "->", type, block ;
+function_def     = identifier, "(", [ parameters ], ")", [ type ], block ;
 parameters       = parameter, { ",", parameter } ;
 parameter        = type, identifier, [ "=", expression ] ;
 
@@ -625,7 +639,7 @@ equality         = relational,     [ ("==" | "!="), relational ] ;
 relational       = additive,       [ ("<" | "<=" | ">" | ">="), additive ] ;
 additive         = multiplicative, { ("+" | "-"), multiplicative } ;
 multiplicative   = unary,          { ("*" | "/"), unary } ;
-unary            = { "-" | "!" }, postfix ;
+unary            =                 { "-" | "!" }, postfix ;
 
 postfix          = primary, { ( ".", identifier ) | ( "(", [ arguments ], ")" ) } ;
 
@@ -644,7 +658,7 @@ literal          = int_literal
 #### 9.3. Przykładowy skrypt
 
 ```
-func log_event(string msg, int level = 1) -> void {
+log_event(string msg, int level = 1) {
     if (level >= 2) {
         print("[CRITICAL] " + msg);
     } else {
@@ -654,13 +668,12 @@ func log_event(string msg, int level = 1) -> void {
 
 # Głównym zadaniem tej funkcji jest pokazanie, że rekurencja jest obsługiwana zgodnie 
 # z wymaganiami, jednak nie ma ona w tym wypadku za dużo sensu programistycznego
-
-func check_depth(int current) -> int {
+check_depth(int current) int {
     if (current <= 0) { return 0; }
     return 1 + check_depth(current - 1);
 }
 
-func cleanup_logs(string path) -> bool {
+cleanup_logs(string path) bool {
     try {
         Fileset logs = scan_dir(path, 0);
         Fileset old_logs = filter_by_name(logs, "old_");
@@ -682,13 +695,6 @@ func cleanup_logs(string path) -> bool {
         log_event("Błąd krytyczny: " + msg, 2);
         return false;
     }
-}
-
-string target = "/var/log/app";
-bool success = cleanup_logs(target);
-
-if (!success) {
-    print("Proces zakończony niepowodzeniem.");
 }
 ```
 
@@ -728,3 +734,11 @@ W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następuj�
    * Uruchamianie kompletnych skryptów .loon na przygotowanym środowisku testowym.
    * Porównywanie stanu fizycznego katalogów i plików przed i po uruchomieniu skryptu.
    * Weryfikacja kodów błędów czasu wykonania przy braku uprawnień lub braku miejsca na dysku.
+
+
+
+# TODO:
+- zaczac pisac lexer
+TODO2: ustawić debugger w vscode pod projekt
+
+
