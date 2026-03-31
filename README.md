@@ -97,7 +97,7 @@ Język operuje na 7 podstawowych typach danych:
     * *Przykład:* 
         ```
         counter = 0;                    # Utworzenie zmiennej typu int
-        counter = counter + 1;          # Poprawne
+        counter += 1;                   # Poprawne
         counter = "one";                # Błąd semantyczny - niezgodność typów (oczekiwano int, podano string)
         ```
 * Należy pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone) są **niemutowalne**:
@@ -173,6 +173,8 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `File` lub `Directory` | `+` | `Fileset` | `Fileset` | Dodaje pojedynczy obiekt do zbioru (przemienność operatora `+`). |
 | `Fileset` | `-` | `File` lub `Directory` | `Fileset` | Usuwa wskazany obiekt ze zbioru (jeśli w nim istnieje). |
 
+**Uwaga:** Operatory takie jak `+=`, `-=`, `*=` oraz `/=` podlegają dokładnie tym samym regułom zgodności typów, co ich podstawowe odpowiedniki (`+`, `-`, `*`, `/`) przedstawione w powyższej tabeli. Wszelkie próby użycia przypisania złożonego dla niezgodnych typów (np. `plik += 5`) zostaną odrzucone przez analizator semantyczny.
+
 #### 3.2. Operatory jednoargumentowe
 * `-` (Negacja arytmetyczna): Dostępna dla typów `int` oraz `float`.
 * `!` (Negacja logiczna): Dostępna dla **dowolnego typu**. Interpreter najpierw ewaluuje wartość argumentu do typu bool, a następnie odwraca jej stan - zamienia true na false i odwrotnie (na przykład !"" zwróci `true`, natomiast !file zwróci `false`).
@@ -192,7 +194,7 @@ Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest �
 | **7** | `==`, `!=` | Operatory porównania | Niełączne |
 | **8** | `and` | Koniunkcja logiczna | Lewostronna |
 | **9** | `or` | Alternatywa logiczna | Lewostronna |
-| **10** | `=` | Przypisanie wartości do zmiennej | Prawostronna |
+| **10** | `=`, `+=`, `-=`, `*=`, `/=` | Przypisanie i przypisanie złożone | Prawostronna |
 
 *Przykłady:*
 * **Łączność lewostronna:** Operacje są grupowane od lewej do prawej. 
@@ -205,6 +207,8 @@ Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest �
 * **Brak łączności (Niełączne):** Oznacza, że danego operatora nie można użyć kaskadowo w tym samym wyrażeniu bez jawnego użycia nawiasów lub operatorów logicznych.
   * *Błąd:* `a < b < c`
   * *Prawidłowe użycie:* `a < b and b < c`
+
+* **Przypisanie złożone:** Operatory takie jak `+=` czy `-=` stanowią skrócony zapis operacji na tej samej zmiennej (np. instrukcja `x += 5` jest wewnętrznie rozwijana przez interpreter do postaci `x = x + 5`).
 
 #### 3.4. Rzutowanie jawne
 Język udostępnia operator `as` dokonujący jawnej konwersji typów (`expression as type`).
@@ -597,6 +601,7 @@ keyword         = "if" | "else" | "while" | "foreach" | "in"
                 | "return" | "and" | "or" | "as" ;
 
 operator        = "+" | "-" | "*" | "/" | "==" | "!=" | "="
+                | "+=" | "-=" | "*=" | "/="
                 | "<" | "<=" | ">" | ">=" | "!" ;
 
 punctuation     = "(" | ")" | "{" | "}" | "," | ";" | "." ;
@@ -650,7 +655,8 @@ break_stmt       = "break", ";" ;
 continue_stmt    = "continue", ";" ;
 
 assignment_stmt  = assignment, ";" ;
-assignment       = postfix, "=", ( assignment | expression ) ;
+assignment       = postfix, assign_op, ( assignment | expression ) ;
+assign_op        = "=" | "+=" | "-=" | "*=" | "/=" ;
 expression_stmt  = expression, ";" ;
 
 expression       = logic_or ;
@@ -698,20 +704,18 @@ check_depth(int current) int {
 cleanup_logs(string path) bool {
     try {
         logs = Fileset(path, 0);
-        
         old_logs = logs.filter_files().filter_by_name("old_");
         
-        # 'total' służy do demonstracji, że wielokrotne przypisanie działa
-        total = 0;
-        deleted = total = old_logs.count;
+        deleted_count = 0;
 
         foreach (f in old_logs) {
             if (f.size < 1024) {
                 f.delete();
+                deleted_count += 1;
             }
         }
         
-        log_event("Oczyszczono " + deleted as string + " logów.", 1);
+        log_event("Oczyszczono " + deleted_count as string + " logów.", 1);
         return true;
 
     } catch (int code, string msg) {
@@ -742,7 +746,7 @@ W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następuj�
 1. **Abstrakcyjne Drzewo Składniowe (AST)** Jest to kluczowa struktura danych w systemie. Parser zamienia liniowy strumień tokenów na drzewo, gdzie każdy węzeł jest obiektem reprezentującym instrukcję (np. `WhileNode`, `IfNode`) lub wyrażenie (np. `BinaryOpNode`).
 2. **Tablica Symboli:** Struktura oparta na stosie słowników (Hash Maps). Przechowuje informacje o zadeklarowanych zmiennych i funkcjach w danym zasięgu. Pozwala na szybkie wyszukiwanie wartości oraz realizację mechanizmu przysłaniania zmiennych.
 3. **Token:** Podstawowa struktura leksykalna. Przechowuje typ jednostki (np. `KEYWORD`), jej wartość tekstową oraz trzy parametry lokalizacji (offset, linia, kolumna), co umożliwia precyzyjne wskazywanie miejsca błędu.
-4. **Zbiory Fileset:** Wewnętrznie implementowane jako natywne zbiory ścieżek bezwzględnych. Gwarantuje to unikalność plików w kolekcji oraz wysoką wydajność operacji matematycznych na zbiorach.
+4. **Zbiory Fileset:** Wewnętrznie implementowane jako natywne zbiory ścieżek bezwzględnych. Gwarantuje to unikalność plików w kolekcji oraz wysoką wydajność mnogościowych operacji na zbiorach (suma, różnica) oraz szybkiego filtrowania.
 5. **Obiekty File i Directory:** Wewnętrznie implementowane jako lekkie, niemutowalne struktury danych (snapshoty). Przechowują wyłącznie zwalidowaną ścieżkę absolutną oraz zbuforowane metadane z momentu utworzenia (np. rozmiar w bajtach). Obiekty te celowo nie utrzymują aktywnych deskryptorów w systemie operacyjnym, co całkowicie eliminuje problem wycieków zasobów.
 
 ---
