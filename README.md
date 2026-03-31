@@ -44,7 +44,7 @@ Język operuje na 7 podstawowych typach danych:
 
 3. **`bool`** 
    * Przyjmuje wyłącznie wartości `true` lub `false`.
-   * **Rzutowanie niejawne:** Dla wygody programisty język dopuszcza niejawne rzutowanie wewnątrz warunków instrukcji `if` oraz `while`, a także dla wszystkich operandów operatorów logicznych (`&&`, `||`, `!`):
+   * **Rzutowanie niejawne:** Dla wygody programisty język dopuszcza niejawne rzutowanie wewnątrz warunków instrukcji `if` oraz `while`, a także dla wszystkich operandów operatorów logicznych (`and`, `or`, `!`):
       * Typy liczbowe (`int`, `float`) - wartość `0` (lub `0.0`) ewaluuje do `false`, każda inna do `true`.
       * Typ `string` - pusty ciąg znaków `""` ewaluuje do `false`, każdy inny do `true`.
       * Typ `Fileset` - pusty zbiór (`.count == 0`) ewaluuje do `false`, zbiór posiadający minimum jeden element do `true`.
@@ -137,7 +137,7 @@ Nazwy zmiennych oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych
 * Maksymalna długość identyfikatora wynosi **255 znaków**.
 * Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
 * Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `while`, `int`, `File`, `true`, `false`). Próba użycia słowa kluczowego jako nazwy generuje **błąd składniowy**.
-* Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `input`, `to_int`, `to_string`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje **błąd semantyczny** (Redefinition of built-in identifier).
+* Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `input`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje **błąd semantyczny** (Redefinition of built-in identifier).
 
 ---
 
@@ -161,7 +161,7 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych. |
 | `int` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja lewego operandu (`int`) do `float` przed porównaniem. |
 | `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja prawego operandu (`int`) do `float` przed porównaniem. |
-| `dowolny typ` | `&&`, `\|\|` | `dowolny typ` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. Interpreter niejawnie rzutuje operandy na typ `bool` przed dokonaniem ewaluacji |
+| `dowolny typ` | `and`, `or` | `dowolny typ` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. Interpreter niejawnie rzutuje operandy na typ `bool` przed dokonaniem ewaluacji |
 | `string` | `+` | `string` | `string` | Konkatenacja dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
 | `File` | `==`, `!=` | `File` | `bool` | Sprawdzenie tożsamości dwóch plików. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
@@ -183,15 +183,16 @@ Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest �
 
 | Priorytet | Operator(y) | Opis | Łączność |
 | :---: | :--- | :--- | :--- |
-| **1** | `( )`, `.` | Nawiasy grupujące, wywołanie funkcji, dostęp do właściwości obiektu (np. `file.size`) | Lewostronna |
-| **2** | `-`, `!` | Operatory jednoargumentowe | Prawostronna |
-| **3** | `*`, `/` | Mnożenie i dzielenie | Lewostronna |
-| **4** | `+`, `-` | Dodawanie, odejmowanie, konkatenacja stringów, operacje na zbiorach (`Fileset`) | Lewostronna |
-| **5** | `<`, `<=`, `>`, `>=` | Operatory relacyjne | Niełączne |
-| **6** | `==`, `!=` | Operatory porównania | Niełączne |
-| **7** | `&&` | Koniunkcja logiczna | Lewostronna |
-| **8** | `\|\|` | Alternatywa logiczna | Lewostronna |
-| **9** | `=` | Przypisanie wartości do zmiennej | Prawostronna |
+| **1** | `( )`, `.` | Nawiasy grupujące, wywołanie funkcji, dostęp do właściwości obiektu | Lewostronna |
+| **2** | `as` | Operator rzutowania typu | Lewostronna |
+| **3** | `-`, `!` | Operatory jednoargumentowe | Prawostronna |
+| **4** | `*`, `/` | Mnożenie i dzielenie | Lewostronna |
+| **5** | `+`, `-` | Dodawanie, odejmowanie, konkatenacja stringów, operacje na zbiorach | Lewostronna |
+| **6** | `<`, `<=`, `>`, `>=` | Operatory relacyjne | Niełączne |
+| **7** | `==`, `!=` | Operatory porównania | Niełączne |
+| **8** | `and` | Koniunkcja logiczna | Lewostronna |
+| **9** | `or` | Alternatywa logiczna | Lewostronna |
+| **10** | `=` | Przypisanie wartości do zmiennej | Prawostronna |
 
 *Przykłady:*
 * **Łączność lewostronna:** Operacje są grupowane od lewej do prawej. 
@@ -203,22 +204,23 @@ Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest �
 
 * **Brak łączności (Niełączne):** Oznacza, że danego operatora nie można użyć kaskadowo w tym samym wyrażeniu bez jawnego użycia nawiasów lub operatorów logicznych.
   * *Błąd:* `a < b < c`
-  * *Prawidłowe użycie:* `a < b && b < c`
+  * *Prawidłowe użycie:* `a < b and b < c`
 
 #### 3.4. Rzutowanie jawne
-Język udostępnia zestaw wbudowanych funkcji dokonujących jawnej konwersji. Jeśli konwersja ze `string` na typ liczbowy się nie powiedzie (np. podano nieliczbowy ciąg znaków), interpreter natychmiast przerwie działanie i zgłosi błąd czasu wykonania (`ValueError`).
-* `to_string(argument)` – konwertuje `int`, `float` lub `bool` na reprezentację tekstową (`string`).
-* `to_int(argument)` – konwertuje:
+Język udostępnia operator `as` dokonujący jawnej konwersji typów (`expression as type`).
+
+* `as string` – konwertuje `int`, `float` lub `bool` na reprezentację tekstową (`string`). Jeśli konwersja ze `string` na typ liczbowy się nie powiedzie (np. podano nieliczbowy ciąg znaków), interpreter natychmiast przerwie działanie i zgłosi błąd czasu wykonania (`ValueError`).
+* `as int` – konwertuje:
     * `float` na `int` (odcięcie części ułamkowej, bez zaokrąglania).
     * `string` na `int` (jeśli ciąg znaków zawiera poprawną liczbę całkowitą).
-* `to_float(argument)` – konwertuje:
+* `as float` – konwertuje:
     * `string` na `float` (jeśli ciąg znaków reprezentuje poprawną liczbę, np. `"3.14"`).
     * `int` na `float` (dodaje część ułamkową `.0`).
-* `to_bool(argument)` – konwertuje:
+* `as bool` – konwertuje:
     * `int` oraz `float` na `bool` (wartości `0` i `0.0` ewaluują do `false`, każda inna wartość do `true`).
     * `string` na `bool` (pusty ciąg znaków `""` to `false`, każdy inny tekst to `true`).
-    * `Fileset` na `bool` (pusty zbiór, czyli `.count == 0`, to `false`, zbiór zawierający minimum jeden element to `true`).
-    * `File` oraz `Directory` na `bool` (zwraca `true` wyłącznie wtedy, gdy fizyczny plik lub katalog istnieje na dysku, w przeciwnym razie `false`).
+    * `Fileset` na `bool` (pusty zbiór, czyli `.count == 0`, to `false`, minimum jeden element to `true`).
+    * `File` oraz `Directory` na `bool` (zwraca `true` wyłącznie wtedy, gdy fizyczny plik/katalog istnieje na dysku).
 
 ---
 
@@ -292,12 +294,12 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 
 * `print(arg1, arg2, ...)`
     * Funkcja przyjmuje dowolną liczbę argumentów dowolnego typu. 
-    * Interpreter niejawnie rzutuje każdy z przekazanych argumentów na typ tekstowy (odpowiednik wywołania `to_string()`), a następnie łączy je ze sobą bezpośrednio w jeden ciąg znaków. Na samym końcu wypisuje wynik na standardowe wyjście, dodając znak nowej linii.
+    * Interpreter niejawnie rzutuje każdy z przekazanych argumentów na typ tekstowy (odpowiednik użycia operatora `as string`), a następnie łączy je ze sobą bezpośrednio w jeden ciąg znaków. Na samym końcu wypisuje wynik na standardowe wyjście, dodając znak nowej linii.
     * *Przykład:* `print("Rozmiar pliku ", file.name, " to ", file.size, " bajtów.");`
 * `input(arg1, arg2, ...) string`
     * Działa analogicznie do funkcji `print` w kwestii przyjmowania argumentów: przyjmuje dowolną liczbę parametrów, rzutuje je na tekst i łączy bezpośrednio ze sobą, aby wyświetlić prompt dla użytkownika, a następnie zatrzymuje wykonywanie skryptu i oczekuje na wprowadzenie tekstu ze standardowego wejścia (aż do wciśnięcia klawisza Enter). 
     * Funkcja zawsze zwraca wprowadzony przez użytkownika ciąg znaków jako `string`. Aby wczytać liczbę, należy użyć jawnego rzutowania.
-    * *Przykład:* `limit = to_int(input("Podaj limit plików dla folderu ", folder.name, ": "));`
+    * *Przykład:* `limit = input("Podaj limit plików dla folderu ", folder.name, ": ") as int;`
 * **Reprezentacja obiektów złożonych:**
     * W przypadku przekazania do funkcji `print` lub `input` całego obiektu typu złożonego, mechanizm niejawnego rzutowania generuje jego ustandaryzowaną reprezentację tekstową:
         * Typy `File` oraz `Directory` rzutowane są do formatu ze znacznikiem typu i pełną ścieżką, np. `<File: /home/user/dokument.txt>` lub `<Directory: /var/log>`.
@@ -592,10 +594,10 @@ type            = "int" | "float" | "bool" | "string"
 
 keyword         = "if" | "else" | "while" | "foreach" | "in" 
                 | "break" | "continue" | "try" | "catch" 
-                | "return" ;
+                | "return" | "and" | "or" | "as" ;
 
 operator        = "+" | "-" | "*" | "/" | "==" | "!=" | "="
-                | "<" | "<=" | ">" | ">=" | "&&" | "||" | "!" ;
+                | "<" | "<=" | ">" | ">=" | "!" ;
 
 punctuation     = "(" | ")" | "{" | "}" | "," | ";" | "." ;
 
@@ -652,13 +654,14 @@ assignment       = postfix, "=", ( assignment | expression ) ;
 expression_stmt  = expression, ";" ;
 
 expression       = logic_or ;
-logic_or         = logic_and,      { "||", logic_and } ;
-logic_and        = equality,       { "&&", equality } ;
+logic_or         = logic_and,      { "or", logic_and } ;
+logic_and        = equality,       { "and", equality } ;
 equality         = relational,     [ ("==" | "!="), relational ] ;
 relational       = additive,       [ ("<" | "<=" | ">" | ">="), additive ] ;
 additive         = multiplicative, { ("+" | "-"), multiplicative } ;
-multiplicative   = unary,          { ("*" | "/"), unary } ;
-unary            =                 { "-" | "!" }, postfix ;
+multiplicative   = cast,             { ("*" | "/"), cast } ;
+cast             = unary,            { "as", type } ;
+unary            =                   { "-" | "!" }, postfix ;
 
 postfix          = primary, { ( ".", identifier ) | ( "(", [ arguments ], ")" ) } ;
 
@@ -708,7 +711,7 @@ cleanup_logs(string path) bool {
             }
         }
         
-        log_event("Oczyszczono " + to_string(deleted) + " logów.", 1);
+        log_event("Oczyszczono " + deleted as string + " logów.", 1);
         return true;
 
     } catch (int code, string msg) {
