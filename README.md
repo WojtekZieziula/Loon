@@ -11,7 +11,7 @@
 * Bezpośrednie skanowanie struktury katalogów za pomocą dedykowanego konstruktora kolekcji (`Fileset`), tworzenie bezpiecznych "uchwytów" do pojedynczych bytów (`File`, `Directory`) oraz wykonywanie operacji dyskowych (kopiowanie, przenoszenie, usuwanie, zmiana nazw) poprzez wywoływanie metod na tych obiektach.
 * Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz metody obiektowe pozwalające na łańcuchowe filtrowanie wyników wyszukiwania (po nazwie, rozszerzeniu lub rozmiarze).
 * Obsługa instrukcji warunkowych (`if/elif/else`), pętli warunkowych (`while`), bezpiecznych pętli iteracyjnych (`foreach`), instrukcji skoku (`break`, `continue`) oraz mechanizmu przechwytywania błędów czasu wykonania (`try/catch`). Język wspiera również operatory przypisania złożonego (`+=`, `-=`, `*=`, `/=`).
-* Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z parametrami opcjonalnymi i domyślnymi wartościami.
+* Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z parametrami opcjonalnymi i domyślnymi wartościami oraz wywoływania ich z użyciem argumentów nazwanych w celu pomijania wybranych parametrów domyślnych.
 
 #### 1.2. Wymagania niefunkcjonalne
 
@@ -68,7 +68,6 @@ Język operuje na 9 podstawowych typach danych:
             * Plik `archive.tar.gz`: `.name == "archive.tar"`, `.ext == ".gz"`
       * `.fullname` -> zwraca typ `string` (pełna nazwa pliku z rozszerzeniem, np. `"raport.pdf"`).
       * `.path` -> zwraca typ `string` (pełna, bezwzględna i znormalizowana ścieżka dostępu. W przypadku symlinków interpreter automatycznie rozwiązuje je do fizycznej, absolutnej lokalizacji pliku docelowego, co zapobiega powstawaniu duplikatów w zbiorach).
-      * `.path` -> zwraca typ `string` (pełna, bezwzględna i znormalizowana ścieżka dostępu).
       * `.size` -> zwraca typ `int` (dokładny rozmiar zawartości pliku w bajtach).
       * `.allocated_size` -> zwraca typ `int` (rzeczywisty rozmiar miejsca zajmowanego przez plik na dysku w bajtach, wynikający z alokacji bloków systemu plików).
 
@@ -238,7 +237,7 @@ Język udostępnia operator `as` dokonujący jawnej konwersji typów (`expressio
     * `float` na `int` (odcięcie części ułamkowej, bez zaokrąglania).
     * `string` na `int` (jeśli ciąg znaków zawiera poprawną liczbę całkowitą).
     * wartości `Enum` na ich wewnętrzną reprezentację liczbową (np. `IOError as int` zwróci `3`, a pierwszy element zdefiniowanego przez użytkownika Enuma zwróci `0`).
-* `as float` – konwertuje:
+* `as float` - konwertuje:
     * `string` na `float` (jeśli ciąg znaków reprezentuje poprawną liczbę, np. `"3.14"`. W przeciwnym razie interpreter zgłasza błąd `ValueError`).
     * `int` na `float` (dodaje część ułamkową `.0`).
 * `as bool` - konwertuje:
@@ -297,20 +296,23 @@ Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania
 
 #### 4.4. Przeciążanie i parametry domyślne
 Język **nie** wspiera przeciążania funkcji. W danym skrypcie nazwa funkcji musi być unikalna. Analizator semantyczny potraktuje próbę stworzenia dwóch funkcji o tej samej nazwie jako błąd.
-Aby jednak zrekompensować ten brak i zapewnić elastyczność, język obsługuje **argumenty opcjonalne z wartościami domyślnymi**.
-* Parametry opcjonalne muszą znajdować się na samym końcu listy argumentów w definicji funkcji. 
+Aby zapewnić elastyczność, język obsługuje **argumenty opcjonalne z wartościami domyślnymi** oraz **argumenty nazwane**.
+* Parametry opcjonalne muszą znajdować się na samym końcu listy argumentów w definicji funkcji.
 * Jeśli podczas wywołania funkcji programista pominie argument opcjonalny, interpreter automatycznie podstawi jego domyślną wartość.
+* Aby pominąć jeden parametr domyślny, ale podać kolejny, programista może użyć **argumentów nazwanych** podczas wywołania, jawnie wskazując identyfikator parametru. Argumenty nazwane mogą wystąpić tylko po podaniu wszystkich argumentów pozycyjnych.
 * *Przykład:*
     ```
-    scan_configs(string path, bool include_hidden = false) Fileset {
+    scan_configs(string path, bool include_hidden = false, int max_depth = 1) Fileset {
         # Ciało funkcji
     }
     
     # Poprawne wywołania tej samej funkcji:
-    f1 = scan_configs("/etc/app");                      # Użyje include_hidden = false
-    f2 = scan_configs("/home/user", true);              # Jawnie nadpisze wartość na true
+    f1 = scan_configs("/etc/app");                           # include_hidden = false, max_depth = 1
+    f2 = scan_configs("/home/user", true);                   # include_hidden = true,  max_depth = 1
+    
+    # Użycie argumentu nazwanego (pomija include_hidden):
+    f3 = scan_configs("/var/log", max_depth = 5);            # include_hidden = false, max_depth = 5
     ```
-
 ---
 
 ### 5. Biblioteka standardowa i operacje systemowe
@@ -362,7 +364,10 @@ Metody filtrujące zawsze zwracają nowy obiekt `Fileset`, nie modyfikując oryg
 * `.filter_files()` -> Zwraca zbiór zawierający wyłącznie obiekty typu `File`.
 * `.filter_by_name(string phrase)` -> Zwraca zbiór obiektów (zarówno `File`, jak i `Directory`), których nazwa bazowa (`.name`) zawiera podaną frazę.
 * `.filter_by_ext(string extension)` -> Zwraca zbiór plików (`File`) o podanym rozszerzeniu. Przekazanie pustego ciągu `""` zwróci wszystkie pliki bez rozszerzenia, ale pomija katalogi.
-* `.filter_by_size(int min_bytes, int max_bytes = -1)` -> Zwraca zbiór plików (`File`) spełniających kryteria rozmiaru. Parametr `max_bytes` jest opcjonalny (wartość `-1` oznacza brak górnego limitu). Jeśli podane wartości tworzą nieprawidłowy przedział logiczny, np. `min_bytes = 50` oraz `max_bytes = 40`, wówczas interpreter zgłasza błąd (`ValueError`). 
+* `.filter_by_size(int min_bytes = -1, int max_bytes = -1)` -> Zwraca zbiór plików (`File`) spełniających kryteria rozmiaru. 
+    * Oba parametry są opcjonalne. Wartość `-1` oznacza brak ograniczenia z danej strony (brak dolnej lub górnej granicy rozmiaru).
+    * Dzięki mechanizmowi argumentów nazwanych, programista może łatwo filtrować tylko po jednym z parametrów, np. `.filter_by_size(max_bytes = 1024)` odfiltruje pliki mniejsze niż 1 KB, ignorując dolną granicę.
+    * Jeśli podane wartości (inne niż `-1`) tworzą nieprawidłowy przedział logiczny, np. `min_bytes = 500` oraz `max_bytes = 100`, interpreter zgłasza błąd (`ValueError`).
 * `.copy_to(string destination_path)` -> Kopiuje wszystkie obiekty ze zbioru do folderu wskazanego w `destination_path`. 
     * Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą zawartością). 
     * Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
@@ -374,6 +379,13 @@ Metody filtrujące zawsze zwracają nowy obiekt `Fileset`, nie modyfikując oryg
 
 Ponieważ obiekty w języku Loon są niemutowalnymi snapshotami z momentu utworzenia, odczyt ich właściwości (np. `.size`, `.path`) operuje wyłącznie na pamięci interpretera. Wywołanie poniższych metod akcji wymusza jednak fizyczną interakcję z systemem operacyjnym. Jeśli fizyczny plik lub katalog reprezentowany przez obiekt nie istnieje, bądź został usunięty lub zmodyfikowany przez zewnętrzny proces przed wywołaniem metody operującej, system operacyjny odrzuci to żądanie, a interpreter natychmiastowo wygeneruje błąd czasu wykonania `IOError`.
 
+**Metody nawigacyjne (tylko dla obiektu `Directory`):**
+* `.up()` -> Zwraca nowy obiekt `Directory` reprezentujący fizyczny katalog nadrzędny. Wywołanie tej metody na logicznym katalogu głównym systemu plików (np. `/`) z racji braku rodzica powoduje natychmiastowe zgłoszenie błędu (`ValueError`).
+* `.down(string child_name)` -> Zwraca nowy obiekt `Directory` reprezentujący podkatalog o podanej nazwie wewnątrz bieżącego katalogu.
+    * Argument `child_name` musi być samą nazwą folderu. Jeśli zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd (`ValueError`).
+    * Obowiązują tu te same zasady co w głównym konstruktorze: nowy obiekt może wskazywać na nieistniejący fizycznie katalog, ale jeśli byt pod nową ścieżką istnieje i jest plikiem, interpreter zgłosi błąd (`IOError`).
+
+**Metody operacyjne (dla `File` oraz `Directory`):**
 * `.exists() -> bool` -> aktywnie odpytuje system operacyjny, czy fizyczny plik lub katalog znajdujący się pod zapisaną ścieżką istnieje na dysku w momencie wywołania tej metody. Zwraca `true`, jeśli istnieje, lub `false`, jeśli został usunięty/przeniesiony.
 * `.create()` -> tworzy fizyczny byt na dysku na podstawie ścieżki zapisanej w obiekcie:
     * Dla **`Directory`**: tworzy nowy, pusty folder (wraz ze wszystkimi brakującymi folderami nadrzędnymi, odpowiednik `mkdir -p`).
@@ -540,11 +552,12 @@ Wykrywane przez Parser, gdy ułożenie tokenów narusza gramatykę EBNF języka.
 
 #### 7.3. Błędy semantyczne
 Wykrywane podczas analizy drzewa składniowego (AST). Składnia jest poprawna, ale kod narusza zasady logiki i bezpieczeństwa języka.
-* *Przykłady błędów:* Niezgodność typów, próba nadpisania wbudowanego identyfikatora, czy próba użycia instrukcji `break` poza pętlą.
+* *Przykłady błędów:* Niezgodność typów, próba nadpisania wbudowanego identyfikatora, próba użycia instrukcji `break` poza pętlą, czy użycie nieistniejącego argumentu nazwanego w wywołaniu funkcji.
 * *Przykładowe komunikaty:*
   * `[Semantic Error] Line 22, Column 5: Type mismatch. Cannot apply operator '+' to types 'Fileset' and 'int'.`
   * `[Semantic Error] Line 8, Column 1: Redefinition of built-in identifier 'print'.`
   * `[Semantic Error] Line 30, Column 9: 'break' statement must be inside a loop.`
+  * `[Semantic Error] Line 12, Column 15: Function 'scan_configs' takes no keyword argument 'timeout'.`
 
 #### 7.4. Błędy czasu wykonania
 Wykrywane w trakcie ewaluacji poprawnie skompilowanego drzewa AST. Są to jedyne błędy, które generują obiekt `Error` i mogą zostać przechwycone przez instrukcję `try/catch`. Jeśli wystąpią poza blokiem `try`, bezwarunkowo przerywają działanie programu.
@@ -594,10 +607,11 @@ Functions defined in tasks.loon:
 - cleanup_logs(string path) bool
 ```
 
-* Ze względu na specyfikę wiersza poleceń systemu operacyjnego, funkcje wywoływane bezpośrednio z konsoli mogą przyjmować wyłącznie argumenty wbudowanych typów prostych (`string`, `int`, `float`, `bool`).
+* Ze względu na specyfikę wiersza poleceń systemu operacyjnego, funkcje wywoływane bezpośrednio z konsoli mogą przyjmować wyłącznie argumenty wbudowanych typów prostych (`string`, `int`, `float`, `bool`). 
+Ponadto, mechanizm argumentów nazwanych **nie jest dostępny** z poziomu wiersza poleceń - wszystkie argumenty przekazywane przy uruchamianiu skryptu są mapowane na parametry funkcji ściśle pozycyjnie (kolejno od lewej do prawej).
 * Argumenty przekazane w konsoli jako tekst są automatycznie rzutowane przez interpreter na typy zgodne z sygnaturą wywoływanej funkcji (np. argument `"15"` zostanie rzutowany na `int`, jeśli funkcja takiego oczekuje).
 * Jeszcze przed uruchomieniem głównej logiki skryptu, interpreter waliduje parametry podane w konsoli. Operacja zostanie natychmiast przerwana, jeśli:
-  * Liczba podanych w konsoli argumentów nie zgadza się z sygnaturą wywoływanej funkcji (interpreter zgłosi błąd semantyczny).
+  * Liczba podanych w konsoli argumentów nie zgadza się z ilością wymaganych parametrów pozycyjnych sygnatury wywoływanej funkcji (interpreter zgłosi błąd semantyczny).
   * Użytkownik spróbuje wywołać jako punkt wejścia funkcję, która w swojej sygnaturze wymaga przyjęcia argumentu typu złożonego lub wyliczeniowego, np. `File`, `Directory`, `Fileset`, `Error` lub `Enum` (interpreter zgłosi błąd semantyczny).
   * Rzutowanie tekstu z konsoli na wymagany typ prosty zakończy się niepowodzeniem, np. próba przekazania ciągu `"abc"` do parametru typu `int` (interpreter zgłosi błąd `ValueError`).
 
@@ -702,7 +716,8 @@ primary          = literal
                  | "(", expression, ")"
                  | identifier ;
 
-arguments        = expression, { ",", expression } ;
+call_argument    = [ identifier, "=" ], expression ;
+arguments        = call_argument, { ",", call_argument } ;
 
 literal          = int_literal 
                  | float_literal 
@@ -776,8 +791,8 @@ Interpreter języka Loon został zaprojektowany w oparciu o architekturę potoko
 
 W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następujące struktury danych:
 
-1. **Abstrakcyjne Drzewo Składniowe (AST):** Jest to kluczowa struktura danych w systemie. Parser zamienia liniowy strumień tokenów na drzewo, gdzie każdy węzeł jest obiektem reprezentującym instrukcję (np. `WhileNode`, `IfNode`) lub wyrażenie (np. `BinaryOpNode`).
-2. **Tablica Symboli:** Struktura oparta na stosie słowników (Hash Maps). Przechowuje informacje o zadeklarowanych zmiennych i funkcjach w danym zasięgu. Pozwala na szybkie wyszukiwanie wartości oraz prawidłowe rozwiązywanie zasięgów (gwarantuje modyfikację zmiennych z zewnętrznych bloków zamiast ich przysłaniania, zgodnie z regułami języka).
+1. **Abstrakcyjne Drzewo Składniowe (AST):** Kluczowa struktura danych reprezentująca hierarchiczną strukturę skryptu. Parser zamienia liniowy strumień tokenów na drzewo, w którym każdy węzeł odpowiada konkretnemu elementowi składniowemu - np. instrukcji sterującej (pętla, warunek), definicji funkcji czy złożonemu wyrażeniu logiczno-arytmetycznemu.
+2. **Tablica Symboli:** Struktura oparta na stosie słowników (Hash Maps). Przechowuje informacje o zadeklarowanych zmiennych i funkcjach w danym zasięgu. Pozwala na szybkie wyszukiwanie wartości oraz prawidłowe rozwiązywanie zasięgów (gwarantuje modyfikację zmiennych zewnętrznych zamiast ich przysłaniania).
 3. **Token:** Podstawowa struktura leksykalna. Przechowuje typ jednostki (np. `KEYWORD`), jej wartość tekstową oraz trzy parametry lokalizacji (offset, linia, kolumna), co umożliwia precyzyjne wskazywanie miejsca błędu.
 4. **Zbiory Fileset:** Wewnętrznie implementowane jako natywne zbiory ścieżek bezwzględnych. Gwarantuje to unikalność plików w kolekcji oraz wysoką wydajność mnogościowych operacji na zbiorach (suma, różnica) i szybkiego filtrowania.
 5. **Obiekty File i Directory:** Wewnętrznie implementowane jako lekkie, niemutowalne struktury danych (snapshoty). Przechowują wyłącznie zwalidowaną ścieżkę absolutną oraz zbuforowane metadane z momentu utworzenia (np. rozmiar w bajtach). Obiekty te celowo nie utrzymują aktywnych deskryptorów w systemie operacyjnym, co całkowicie eliminuje problem wycieków zasobów.
