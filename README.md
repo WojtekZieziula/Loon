@@ -666,11 +666,11 @@ type            = "int" | "float" | "bool" | "string"
 
 keyword         = "if" | "elif" | "else" | "while" | "foreach" | "in" 
                 | "break" | "continue" | "try" | "catch" 
-                | "return" | "and" | "or" | "as" ;
+                | "return" | "and" | "or" | "as" | "is";
 
-operator        = "+" | "-" | "*" | "/" | "==" | "!=" | "="
-                | "+=" | "-=" | "*=" | "/="
-                | "<" | "<=" | ">" | ">=" | "!" ;
+operator        = "+" | "-" | "*" | "/" | "==" | "!=" 
+                | "<" | "<=" | ">" | ">=" | "!" | "="
+                | "+=" | "-=" | "*=" | "/=" ;
 
 punctuation     = "(" | ")" | "{" | "}" | "," | ";" | "." ;
 
