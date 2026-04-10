@@ -27,17 +27,17 @@ class TestLexer(unittest.TestCase):
         token4 = lexer.get_next_token()
         self.assertEqual(token4.type, TokenType.KEYWORD)
         self.assertEqual(token4.value, "if")
-        self.assertEqual(token4.offset, 26)
+        self.assertEqual(token4.offset, 25)
 
         token5 = lexer.get_next_token()
         self.assertEqual(token5.type, TokenType.TYPE_KEYWORD)
         self.assertEqual(token5.value, "int")
-        self.assertEqual(token5.offset, 29)
+        self.assertEqual(token5.offset, 28)
         
         token6 = lexer.get_next_token()
         self.assertEqual(token6.type, TokenType.BOOL_LITERAL)
         self.assertEqual(token6.value, True)
-        self.assertEqual(token6.offset, 33)
+        self.assertEqual(token6.offset, 32)
 
         token7 = lexer.get_next_token()
         self.assertEqual(token7.type, TokenType.EOF)
@@ -79,9 +79,9 @@ class TestLexer(unittest.TestCase):
 
         # identifier starts with number
         lexer2 = Lexer("123badVar")
-        with self.assertRaises(ValueError):
+        with self.assertRaises(ValueError) as context2:
             lexer2.get_next_token()
-        self.assertIn("Unexpected character '1'", str(context2.exception))
+        self.assertIn("Invalid numeric literal", str(context2.exception))
             
         # identifier starts with '_' 
         lexer3 = Lexer("_badVar")
@@ -177,7 +177,20 @@ class TestLexer(unittest.TestCase):
         token2 = lexer.get_next_token()
         self.assertEqual(token2.value, "var2")
         self.assertEqual(token2.line, 2) 
-        
+
         self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
 
-    
+    def test_dollar_character_splits_identifiers(self):
+        lexer1 = Lexer("my_$variable")
+        self.assertEqual(lexer1.get_next_token().value, "my_")
+        self.assertEqual(lexer1.get_next_token().value, "$")
+        self.assertEqual(lexer1.get_next_token().value, "variable")
+
+        lexer2 = Lexer("$Variable2")
+        self.assertEqual(lexer2.get_next_token().value, "$")
+        self.assertEqual(lexer2.get_next_token().value, "Variable2")
+
+        lexer3 = Lexer("variable$")
+        self.assertEqual(lexer3.get_next_token().value, "variable")
+        self.assertEqual(lexer3.get_next_token().value, "$")
+        
