@@ -6,10 +6,10 @@
 
 #### 1.1. Wymagania funkcjonalne
 
-* Silne i statyczne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`), złożonych (`File`, `Fileset`, `Directory`, `Error`) oraz wyliczeniowych (`Enum`), wspierane przez mechanizm lokalnej inferencji typów.
+* Silne i statyczne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`), złożonych (`File`, `Fileset`, `Directory`, `Error`) oraz wyliczeniowych, wspierane przez mechanizm lokalnej inferencji typów.
 * Interakcja z użytkownikiem poprzez konsolę (`print`, `input`) oraz obsługa standardowych strumieni `stdin`, `stdout` i `stderr`.
 * Bezpośrednie skanowanie struktury katalogów za pomocą dedykowanego konstruktora kolekcji (`Fileset`), tworzenie bezpiecznych "uchwytów" do pojedynczych bytów (`File`, `Directory`) oraz wykonywanie operacji dyskowych (kopiowanie, przenoszenie, usuwanie, zmiana nazw) poprzez wywoływanie metod na tych obiektach.
-* Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz *metody strumieniowe pozwalające na łańcuchowe filtrowanie, sortowanie i iterację po wynikach wyszukiwania z wykorzystaniem niejawnego kontekstu ewaluacji i symbolu referencji (`$`).
+* Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz metody strumieniowe pozwalające na łańcuchowe filtrowanie, sortowanie i iterację po wynikach wyszukiwania z wykorzystaniem niejawnego kontekstu ewaluacji i symbolu referencji (`$`).
 * Obsługa instrukcji warunkowych (`if/elif/else`), pętli warunkowych (`while`), bezpiecznych pętli iteracyjnych (`foreach`), instrukcji skoku (`break`, `continue`) oraz mechanizmu przechwytywania błędów czasu wykonania (`try/catch`). Język wspiera również operatory przypisania złożonego (`+=`, `-=`, `*=`, `/=`).
 * Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z parametrami opcjonalnymi i domyślnymi wartościami oraz wywoływania ich z użyciem argumentów nazwanych w celu pomijania wybranych parametrów domyślnych.
 
@@ -90,16 +90,34 @@ Język operuje na 9 podstawowych typach danych:
 8. **`Error`**
    * Reprezentuje obiekt błędu czasu wykonania, generowany przez interpreter i przechwytywany wyłącznie w bloku `catch`.
    * **Właściwości:**
-      * `.code` -> zwraca wartość typu `Enum`, np. `IOError` lub `PermissionError`, jednoznacznie definiującą rodzaj błędu.
+      * `.code` -> zwraca wartość typu wyliczeniowego, np. `IOError` lub `PermissionError`, jednoznacznie definiującą rodzaj błędu.
       * `.msg` -> zwraca typ `string` (szczegółowy i czytelny dla człowieka komunikat błędu).
       * `.source` -> zwraca typ `string` (informacja o źródle błędu, np. numer linii w kodzie: `"Line 42"`).
 
-9. **`Enum`**
-   * Język pozwala na definiowanie własnych, nazwanych typów wyliczeniowych do ogólnego użytku za pomocą wbudowanego konstruktora, np. `Status = Enum(OK, ERROR);`.
-   * Dostęp do poszczególnych wartości odbywa się poprzez notację kropkową wywoływaną na zmiennej: `Status.OK`.
-   * Interpreter dostarcza również gotowy zestaw wbudowanych literałów wyliczeniowych, dedykowanych wyłącznie do obsługi błędów (wartości: `ValueError`, `PermissionError`, `IOError`, `LimitExceeded`, `ArithmeticError`, `UnknownError`). Dla wygody programisty są one traktowane jako globalne stałe i używa się ich bezpośrednio (bez kropki).
-   * Każda wartość wyliczeniowa przechowuje pod spodem unikalną liczbę całkowitą. Dla Enumów użytkownika (np. `Status = Enum(OK, ERROR);`), wartości są przypisywane automatycznie i indeksowane od `0` (`OK` to 0, `ERROR` to 1). Wbudowane literały błędów posiadają przypisane na sztywno kody systemowe (zgodnie z tabelą w sekcji 7.4, np. `ValueError` to 1).
+9. **Typy Wyliczeniowe**
+   * Język pozwala na definiowanie własnych, nazwanych typów wyliczeniowych za pomocą składni klamrowej. Typy te mogą być deklarowane **globalnie** (co pozwala na używanie ich jako typów parametrów między funkcjami) lub **lokalnie** (tylko na potrzeby wewnętrznej funkcji).
+   * Konstruktor automatycznie i niejawnie przypisuje wartościom kolejne liczby całkowite (indeksowane od `0`). Programista może jednak **jawnie nadpisać wartość liczbową** dla wybranego literału za pomocą operatora przypisania. Kolejne literały będą kontynuować inkrementację od ostatniej podanej wartości.
+     *Przykład:*
+     ```
+     Status {
+         START,       # domyślnie 0
+         PENDING,     # domyślnie 1
+         ERROR = 404, # nadpisane na 404
+         FATAL        # kontynuuje od 404, więc wynosi 405
+     }
+     ```
+   * Zduplikowanie przypisanych wartości jest niedozwolone i zostanie zablokowane przez analizator semantyczny jako błąd.
+     *Przykład:*
+     ```
+     Color { 
+         RED,         # domyślnie 0
+         GREEN,       # domyślnie 1
+         BLUE = 0     # BŁĄD SEMANTYCZNY: Wartość 0 jest już przypisana do RED
+     }
+     ```
+   * Dostęp do poszczególnych wartości odbywa się poprzez notację kropkową wywoływaną na nazwie typu: `Status.START`.
    * Wartości wyliczeniowe można porównywać operatorami równości (`==`, `!=`), rzutować na tekst operatorem `as string` (zwraca dokładną nazwę literału, np. `"ERROR"`) oraz rzutować na liczbę operatorem `as int` (zwraca wewnętrzny indeks/kod błędu).
+   * Interpreter dostarcza również gotowy zestaw wbudowanych literałów wyliczeniowych, dedykowanych wyłącznie do obsługi błędów (wartości: `ValueError`, `PermissionError`, `IOError`, `LimitExceeded`, `ArithmeticError`, `UnknownError`). Posiadają one na sztywno przypisane kody systemowe (zgodnie z tabelą w sekcji 7.4). Są one traktowane jako globalne stałe i używa się ich bezpośrednio (bez kropki).
 
 #### 2.2. Deklaracja, inicjalizacja, ponowne przypisanie i mutowalność
 
@@ -116,7 +134,7 @@ Język operuje na 9 podstawowych typach danych:
         ```
 * Należy pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone oraz wyliczeniowe) są **niemutowalne**:
     * **Typy proste:** Operacja przypisania nowej wartości (np. `tekst = tekst + "a"`) polega na wygenerowaniu w pamięci zupełnie nowego obiektu i przepięciu do niego referencji zmiennej.
-    * **Typy złożone i wyliczeniowe:** Atrybuty obiektów `File`, `Directory` oraz `Error` są właściwościami wyłącznie do odczytu. Obiekty wyliczeniowe `Enum` po zainicjowaniu nie mogą być modyfikowane. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz wywoływanie metod filtrujących) zawsze generują i zwracają nowy obiekt zbioru, pozostawiając oryginalne kolekcje nienaruszone.
+    * **Typy złożone i wyliczeniowe:** Atrybuty obiektów `File`, `Directory` oraz `Error` są właściwościami wyłącznie do odczytu. Wartości wyliczeniowe po zainicjowaniu nie mogą być modyfikowane. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz wywoływanie metod filtrujących) zawsze generują i zwracają nowy obiekt zbioru, pozostawiając oryginalne kolekcje nienaruszone.
 
 #### 2.3. Zasięg widoczności i przykrywanie zmiennych
 * Język nie posiada globalnego zasięgu dla zmiennych.
@@ -145,7 +163,7 @@ Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. A
 
 #### 2.5. Identyfikatory i zasady nazewnictwa
 
-Nazwy zmiennych oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych zasad jest wyłapywane przez interpreter na różnych etapach analizy kodu, w zależności od natury błędu:
+Nazwy zmiennych, typów oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych zasad jest wyłapywane przez interpreter na różnych etapach analizy kodu, w zależności od natury błędu:
 
 * Identyfikator może składać się wyłącznie z małych i wielkich liter alfabetu angielskiego (`a-z`, `A-Z`), cyfr (`0-9`) oraz znaku podkreślenia (`_`). Użycie niedozwolonego znaku (np. `@`, `&`) skutkuje **błędem leksykalnym**.
 * Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i prowadzi do **błędu składniowego**.
@@ -155,7 +173,6 @@ Nazwy zmiennych oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych
 * Nazwy wbudowanych literałów błędów (np. `ValueError`, `IOError`) są chronionymi stałymi globalnymi. Próba użycia ich jako nazwy własnej zmiennej zostanie zablokowana i wygeneruje **błąd semantyczny**.
 * Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `input`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje **błąd semantyczny** (Redefinition of built-in identifier).
 * Z powyższych reguł wyłączony jest pojedynczy znak dolara (`$`). Jest to specjalny, wbudowany identyfikator referencyjny, pełniący rolę zmiennej lokalnej wyłącznie wewnątrz niejawnego kontekstu metod strumieniowych obiektu `Fileset` (np. `.where()` czy `.each()`). Próba przypisania do niego wartości (np. `$ = 5;`) lub użycia jako nazwy własnej funkcji skończy się błędem semantycznym.
-
 ---
 
 ### 3. Operatory i tabela konwersji typów
@@ -181,10 +198,10 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `dowolny typ` | `and`, `or` | `dowolny typ` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. Interpreter niejawnie rzutuje operandy na typ `bool` przed dokonaniem ewaluacji. |
 | `string` | `+` | `string` | `string` | Konkatenacja dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
-| `Enum` | `==`, `!=` | `Enum` | `bool` | Sprawdzenie tożsamości wartości wyliczeniowych. Zwraca `true` dla `==` jeśli oba operandy reprezentują ten sam literał (np. ten sam błąd systemowy). |
+| `Typ wyliczeniowy` | `==`, `!=` | `Typ wyliczeniowy` | `bool` | Sprawdzenie tożsamości wartości wyliczeniowych. Zwraca `true` dla `==` jeśli oba operandy reprezentują ten sam literał. |
 | `File` | `==`, `!=` | `File` | `bool` | Sprawdzenie tożsamości dwóch plików. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
 | `Directory` | `==`, `!=` | `Directory` | `bool` | Sprawdzenie tożsamości dwóch katalogów. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
-| `Fileset` | `==`, `!=` | `Fileset` | `bool` | Sprawdzenie identyczności dwóch zbiorów. Zwraca `true` dla `==` jeśli oba zbiory zawierają dokładnie te same obiekty, niezależnie od ich kolejności (wynikających np. z użycia metody .order_by) |
+| `Fileset` | `==`, `!=` | `Fileset` | `bool` | Sprawdzenie identyczności dwóch zbiorów. Zwraca `true` dla `==` jeśli oba zbiory zawierają dokładnie te same obiekty, niezależnie od ich kolejności. |
 | `Fileset` | `+` | `Fileset` | `Fileset` | Suma zbiorów (łączy dwie kolekcje obiektów, ignorując duplikaty). |
 | `Fileset` | `-` | `Fileset` | `Fileset` | Różnica zbiorów (zwraca obiekty z lewego zbioru, których nie ma w prawym). |
 | `Fileset` | `+` | `File` lub `Directory` | `Fileset` | Dodaje pojedynczy obiekt do zbioru (jeśli jeszcze w nim nie istnieje). |
@@ -489,7 +506,7 @@ Dedykowana pętla do bezpiecznego iterowania po wszystkich obiektach (`File` i `
     ```
     images = Fileset("/home/user/Pictures").filter_files();
     
-    foreach (img in images) {
+    foreach img in images {
         print("Przetwarzam obraz: ", img.name);
         print("Rozmiar: ", img.size, "bajtów");
     }
@@ -504,7 +521,7 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
         project_files = Fileset("/home/user/project", -1).filter_files();
         requires_cleanup = false;
         
-        foreach (file in project_files) {
+        foreach file in project_files {
             if (file.ext == ".tmp" or file.ext == ".bak") {
                 requires_cleanup = true;
                 break;
@@ -521,7 +538,7 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
         ```
         logs = Fileset("/var/log").filter_files();
         
-        foreach (log in logs) {
+        foreach log in logs {
             if (log.size == 0) {
                 continue;
             }
@@ -714,7 +731,7 @@ if_stmt          = "if", "(", expression, ")", block,
                    
 while_stmt       = "while", "(", expression, ")", block ;
 
-foreach_stmt     = "foreach", "(", identifier, "in", expression, ")", block ;
+foreach_stmt     = "foreach", identifier, "in", expression, block ;
 
 try_catch_stmt   = "try", block, "catch", "(", identifier, ")", block ;
 
