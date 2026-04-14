@@ -10,7 +10,7 @@
 * Interakcja z użytkownikiem poprzez konsolę (`print`, `input`) oraz obsługa standardowych strumieni `stdin`, `stdout` i `stderr`.
 * Bezpośrednie skanowanie struktury katalogów za pomocą dedykowanego konstruktora kolekcji (`Fileset`), tworzenie bezpiecznych "uchwytów" do pojedynczych bytów (`File`, `Directory`) oraz wykonywanie operacji dyskowych (kopiowanie, przenoszenie, usuwanie, zmiana nazw) poprzez wywoływanie metod na tych obiektach.
 * Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz metody strumieniowe pozwalające na łańcuchowe filtrowanie, sortowanie i iterację po wynikach wyszukiwania z wykorzystaniem niejawnego kontekstu ewaluacji i symbolu referencji (`$`).
-* Obsługa instrukcji warunkowych (`if/elif/else`), pętli warunkowych (`while`), bezpiecznych pętli iteracyjnych (`foreach`), instrukcji skoku (`break`, `continue`) oraz mechanizmu przechwytywania błędów czasu wykonania (`try/catch`). Język wspiera również operatory przypisania złożonego (`+=`, `-=`, `*=`, `/=`).
+* Obsługa instrukcji warunkowych (`if/elif/else`), pętli warunkowych (`while`), bezpiecznych pętli iteracyjnych (`foreach`), instrukcji skoku (`break`, `continue`) oraz mechanizmu przechwytywania błędów czasu wykonania (`try/catch` z obsługą wielokrotnych bloków filtrujących typ błędu). Język wspiera również operatory przypisania złożonego (`+=`, `-=`, `*=`, `/=`).
 * Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z parametrami opcjonalnymi i domyślnymi wartościami oraz wywoływania ich z użyciem argumentów nazwanych w celu pomijania wybranych parametrów domyślnych.
 
 #### 1.2. Wymagania niefunkcjonalne
@@ -203,6 +203,7 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `string` | `+` | `string` | `string` | Konkatenacja dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
 | `Typ wyliczeniowy` | `==`, `!=` | `Typ wyliczeniowy` | `bool` | Sprawdzenie tożsamości. Wymaga, aby oba operandy należały do **tego samego** typu wyliczeniowego (np. oba to `Status`). Zwraca `true` dla `==`, jeśli reprezentują ten sam literał. Próba porównania wartości z dwóch różnych typów wyliczeniowych (np. `Status.OK == OtherStatus.OK`) generuje błąd semantyczny. |
+| `Error` | `==`, `!=` | `Typ wyliczeniowy` | `bool` | Operacja ta została wprowadzona w celu uproszczenia porównywania typów błędów w bloku `catch`. Przykładowo zamiast `error.code == ValueError` wystarczy zapis `error == ValueError` - interpreter niejawnie sprowadza obiekt error do jego właściwości `code` i zachodzi standardowe porównanie typów wyliczeniowych opisane powyżej. Zwraca `true` dla `==`, jeśli kody są identyczne. Wymaga, aby prawy operand należał do zbioru wbudowanych literałów błędów (np. `IOError`, `PermissionError`). Próba przyrównania obiektu `Error` do typu wyliczeniowego zdefiniowanego przez użytkownika zostanie potraktowana jako błąd semantyczny. |
 | `File` | `==`, `!=` | `File` | `bool` | Sprawdzenie tożsamości dwóch plików. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
 | `Directory` | `==`, `!=` | `Directory` | `bool` | Sprawdzenie tożsamości dwóch katalogów. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
 | `Fileset` | `==`, `!=` | `Fileset` | `bool` | Sprawdzenie identyczności dwóch zbiorów. Zwraca `true` dla `==` jeśli oba zbiory zawierają dokładnie te same obiekty, niezależnie od ich kolejności. |
@@ -553,9 +554,14 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
 
 #### 6.5. Blok `try/catch`
 Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania (np. wygenerowanych podczas operacji dyskowych) bez przerywania działania całego skryptu. 
-* Jeśli wewnątrz bloku `try` wystąpi błąd, wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do bloku `catch`. 
-* Blok `catch` wymaga podania w nawiasach jedynie nazwy dla zmiennej lokalnej (np. `catch (err)`). Interpreter automatycznie i niejawnie nada jej typ `Error` oraz wstrzyknie do niej obiekt błędu rzuconego przez blok `try`. Zmienna ta jest widoczna tylko wewnątrz bloku `catch`.
-* Mechanizm `try/catch` przechwytuje **wyłącznie** błędy czasu wykonania. Błędy leksykalne, składniowe i semantyczne zawsze przerywają kompilację.
+
+* Jeśli wewnątrz bloku `try` wystąpi błąd, wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do odpowiedniego bloku `catch`. 
+* Język obsługuje wielokrotne bloki `catch` z filtrowaniem błędu. Programista może zawęzić blok do konkretnego kodu błędu używając składni `catch (error == ErrorCode)`. 
+* Filtrowanie to opiera się na niejawnej konwersji operatora `==` - przyrównanie obiektu `Error` do literału wyliczeniowego automatycznie sprawdza właściwość `.code` (zgodnie z tabelą operatorów). Dzięki temu zmienna wewnątrz bloku pozostaje nienaruszonym, pełnoprawnym obiektem typu `Error`, co pozwala na swobodny odczyt jej pozostałych atrybutów (np. `error.msg`, `error.source`).
+* Nazwa zmiennej przechwytującej wewnątrz nawiasów jest dowolna (np. `err`, `error`), jednak analizator semantyczny rygorystycznie wymaga, aby była ona **identyczna we wszystkich blokach `catch`** przypisanych do tego samego bloku `try`.
+* Ogólny blok `catch (error)` (bez operatora `==`) pełni rolę "fallbacku" dla wszystkich pozostałych, niewymienionych wcześniej błędów. Jeśli programista go używa, **musi** on znajdować się na samym końcu łańcucha bloków `catch`.
+* Interpreter automatycznie i niejawnie nada zadeklarowanej zmiennej typ `Error` oraz wstrzyknie do niej obiekt błędu. Zmienna ta jest widoczna tylko wewnątrz danego bloku `catch`.
+* Mechanizm przechwytuje **wyłącznie** błędy czasu wykonania. Błędy leksykalne, składniowe i semantyczne zawsze przerywają kompilację.
 
 * *Przykład:*
     ```
@@ -563,15 +569,13 @@ Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania 
         old_configs = Fileset("/etc/app/config");
         old_configs.delete();
         print("Pliki zostały pomyślnie przeniesione do kosza.");
+    } catch (err == PermissionError) {
+        print("Błąd: Brak uprawnień do operacji na plikach.");
+        print("Źródło awarii: ", err.source);
+    } catch (err == IOError) {
+        print("Błąd: Folder nie istnieje lub został zablokowany.");
     } catch (err) {
-        if (err.code == PermissionError) {
-            print("Błąd: Brak uprawnień do operacji na plikach.");
-            print("Źródło awarii: ", err.source);
-        } elif (err.code == IOError) {
-            print("Błąd: Folder nie istnieje lub został zablokowany.");
-        } else {
-            print("Wystąpił nieoczekiwany błąd: ", err.msg);
-        }
+        print("Wystąpił nieoczekiwany błąd [" + err.code as string + "]: ", err.msg);
     }
     ```
 
@@ -652,7 +656,7 @@ Język standaryzuje błędy czasu wykonania za pomocą 6 wbudowanych literałów
 Oczekiwane wyjście (stdout):
 ```text
 Functions defined in tasks.loon:
-- log_event(string msg, int level)
+- log_event(string msg, LogLevel level)
 - check_depth(int current) int
 - cleanup_logs(string path) bool
 ```
@@ -709,7 +713,7 @@ letter          = "[a-z]" | "[A-Z]" ;
 
 Poniższe produkcje definiują gramatykę bezkontekstową języka, wykorzystywaną przez analizator składniowy do budowy drzewa AST.
 
-```ebnf
+```
 program             = { global_declaration } ;
 global_declaration  = function_def | enum_def ;
 
@@ -746,7 +750,8 @@ while_stmt           = "while", "(", expression, ")", block ;
 
 foreach_stmt        = "foreach", identifier, "in", expression, block ;
 
-try_catch_stmt      = "try", block, "catch", "(", identifier, ")", block ;
+try_catch_stmt      = "try", block, catch_block, { catch_block } ;
+catch_block         = "catch", "(", identifier, [ "==", identifier ], ")", block ;
 
 return_stmt         = "return", [ expression ], ";" ;
 break_stmt          = "break", ";" ;
@@ -780,7 +785,7 @@ literal             = int_literal
                     | float_literal 
                     | bool_literal 
                     | string_literal ;
-```
+```            
 
 #### 9.3. Przykładowy skrypt
 
@@ -817,14 +822,14 @@ cleanup_logs(string path) bool {
         log_event("Oczyszczono " + deleted_count as string + " logów.", LogLevel.INFO);
         return true;
 
+    } catch (err == IOError) {
+        log_event("Błąd dysku: " + err.msg, LogLevel.CRITICAL);
+        return false;
+    } catch (err == PermissionError) {
+        log_event("Brak uprawnień: " + err.msg, LogLevel.CRITICAL);
+        return false;
     } catch (err) {
-        if (err.code == IOError) {
-            log_event("Błąd dysku: " + err.msg, LogLevel.CRITICAL);
-        } elif (err.code == PermissionError) {
-            log_event("Brak uprawnień: " + err.msg, LogLevel.CRITICAL);
-        } else {
-            log_event("Inny błąd [" + err.code as string + "]: " + err.msg, LogLevel.CRITICAL);
-        }
+        log_event("Inny błąd [" + err.code as string + "]: " + err.msg, LogLevel.CRITICAL);
         return false;
     }
 }
@@ -839,8 +844,8 @@ Interpreter języka Loon został zaprojektowany w oparciu o architekturę potoko
 1. **Czytnik strumienia (Stream Reader):** Odpowiada za dostarczanie lekserowi znaków UTF-8 wraz z ich pełną lokalizacją. Czytnik śledzi jednocześnie trzy parametry: indeks bezwzględny (offset od początku strumienia) oraz współrzędne czytelne dla człowieka (numer wiersza i kolumny). Implementuje mechanizm "lookahead", niezbędny do rozpoznawania operatorów złożonych.
 2. **Analizator leksykalny (Lexer):** Realizuje proces leniwej tokenizacji, wykorzystuje zasadę Maximal Munch. Produkuje obiekty klasy Token, które przechowują typ, wartość oraz precyzyjną lokalizację (linia/kolumna).
 3. **Analizator składniowy (Parser):** Przetwarza strumień tokenów zgodnie z gramatyką EBNF i buduje AST. Stosuje mechanizm akumulacji błędów, pozwalający na kontynuowanie analizy po napotkaniu usterki składniowej.
-4. **Analizator semantyczny:** Moduł weryfikujący "sens" programu przed jego uruchomieniem. Realizuje lokalną inferencję typów (oraz niejawnie nadaje typ `Error` zmiennym w blokach `catch`), sprawdza ich zgodność w wyrażeniach, weryfikuje poprawność zasięgów i obowiązkową inicjalizację zmiennych przed użyciem. Waliduje również reguły L-Value (np. blokada przypisań do wyników funkcji lub właściwości tylko do odczytu, takich jak `.size`) oraz chroni wbudowane identyfikatory (funkcje takie jak `print` czy globalne literały błędów, np. `IOError`) przed przypadkowym nadpisaniem. Weryfikuje poprawność typów definiowanych przez użytkownika (sprawdza, czy identyfikator podany jako typ zmiennej faktycznie istnieje w tablicy symboli jako typ wyliczeniowy) oraz dba o wewnętrzną spójność tych typów (blokuje duplikowanie kluczy i przypisywanych wartości liczbowych). Nadzoruje również poprawność niejawnego kontekstu metod strumieniowych, gwarantując m.in., że specjalny identyfikator referencyjny `$` występuje wyłącznie wewnątrz argumentów funkcji takich jak `.where()` czy `.each()`.
-5. **Interpreter (Visitor):** Odpowiada za fizyczne wykonanie skryptu. Przechodzi po węzłach wygenerowanego drzewa AST, wykorzystując wzorzec projektowy Visitor. Wykonywanie rozpoczyna od węzła funkcji wskazanej przez użytkownika jako punkt wejścia. W trakcie ewaluacji wyrażeń strumieniowych na zbiorach `Fileset` (opartych pod spodem o strukturę Tree Set), Visitor dynamicznie zarządza niejawnym zasięgiem - na ułamek sekundy, w trakcie trwania iteracji, wstrzykuje właściwości analizowanego pliku oraz symbol `$` do lokalnej tablicy symboli, a następnie je usuwa. Interpreter realizuje ostateczną logikę operacji i bezpośrednio odpytuje system operacyjny.
+4. **Analizator semantyczny:** Moduł weryfikujący "sens" programu przed jego uruchomieniem. Realizuje lokalną inferencję typów (oraz niejawnie nadaje typ `Error` zmiennym w blokach `catch`), sprawdza ich zgodność w wyrażeniach, weryfikuje poprawność zasięgów i obowiązkową inicjalizację zmiennych przed użyciem. Waliduje również reguły L-Value (np. blokada przypisań do wyników funkcji lub właściwości tylko do odczytu, takich jak `.size`) oraz chroni wbudowane identyfikatory (funkcje takie jak `print` czy globalne literały błędów, np. `IOError`) przed przypadkowym nadpisaniem. Weryfikuje poprawność typów definiowanych przez użytkownika (sprawdza, czy identyfikator podany jako typ zmiennej faktycznie istnieje w tablicy symboli jako typ wyliczeniowy) oraz dba o wewnętrzną spójność tych typów (blokuje duplikowanie kluczy i przypisywanych wartości liczbowych). Nadzoruje również poprawność niejawnego kontekstu metod strumieniowych, gwarantując m.in., że specjalny identyfikator referencyjny `$` występuje wyłącznie wewnątrz argumentów funkcji takich jak `.where()` czy `.each()`. Weryfikuje również architekturę bloków `try/catch`: upewnia się, że ogólny blok `catch` (bez filtrowania błędu) zawsze znajduje się na samym końcu łańcucha (zapobiegając powstawaniu martwego kodu), oraz wymusza użycie identycznej nazwy dla zmiennej przechwytującej we wszystkich blokach danego łańcucha.
+5. **Interpreter:** Odpowiada za fizyczne wykonanie skryptu. Przechodzi po węzłach wygenerowanego drzewa AST, wykorzystując wzorzec projektowy Visitor. Wykonywanie rozpoczyna od węzła funkcji wskazanej przez użytkownika jako punkt wejścia. W trakcie ewaluacji wyrażeń strumieniowych na zbiorach `Fileset` (opartych pod spodem o strukturę Tree Set), Visitor dynamicznie zarządza niejawnym zasięgiem - na ułamek sekundy, w trakcie trwania iteracji, wstrzykuje właściwości analizowanego pliku oraz symbol `$` do lokalnej tablicy symboli, a następnie je usuwa. Interpreter realizuje ostateczną logikę operacji i bezpośrednio odpytuje system operacyjny.
 
 ---
 
@@ -866,9 +871,9 @@ W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następuj�
    * Testowanie mechanizmu niejawnego kontekstu: weryfikacja poprawnego wstrzykiwania i usuwania zmiennych właściwości oraz symbolu referencyjnego `$` podczas ewaluacji wyrażeń strumieniowych (np. `.where()`).
    * Izolowane testy operacji na zbiorach uporządkowanych `Fileset` oraz testy walidacji konfliktów dyskowych w konstruktorach `File` i `Directory`.
 2. **Testy negatywne:** 
-   * Przygotowanie bazy błędnych skryptów (niepoprawne typy, zduplikowane klucze/wartości w typach wyliczeniowych, brak klamer, wywołania nieistniejących funkcji, sortowanie po typie `bool`) w celu weryfikacji komunikatów o błędach i mechanizmu akumulacji błędów.
+   * Przygotowanie bazy błędnych skryptów (niepoprawne typy, zduplikowane klucze/wartości w typach wyliczeniowych, brak klamer, wywołania nieistniejących funkcji, sortowanie po typie `bool`, błędna kolejność bloków `catch` powodująca martwy kod) w celu weryfikacji komunikatów o błędach i mechanizmu akumulacji błędów.
    * Weryfikacja walidacji parametrów wejściowych - symulacja wywoływania skryptu z konsoli z błędną liczbą argumentów lub niewłaściwymi typami (np. próba rzutowania tekstu na `int`).
 3. **Testy integracyjne:** 
    * Porównywanie stanu fizycznego katalogów i plików przed i po uruchomieniu skryptu (weryfikacja działania metod operacyjnych terminalnych, takich jak `.delete()` czy `.copy_to()`).
-   * Weryfikacja obsługi błędów czasu wykonania: celowa symulacja trudnych warunków (braku uprawnień, braku miejsca na dysku, modyfikacji plików przez proces zewnętrzny) w celu sprawdzenia, czy interpreter bezwarunkowo przerywa działanie, lub czy blok `try/catch` poprawnie przechwytuje obiekt `Error` z odpowiednim kodem wyliczeniowym (np. `IOError`).
+   * Weryfikacja obsługi błędów czasu wykonania: celowa symulacja trudnych warunków (braku uprawnień, braku miejsca na dysku, modyfikacji plików przez proces zewnętrzny) w celu sprawdzenia, czy interpreter bezwarunkowo przerywa działanie, lub czy blok `try/catch` poprawnie przechwytuje obiekt `Error` z odpowiednim kodem wyliczeniowym (np. `IOError`) oraz czy sterowanie trafia do właściwego, przefiltrowanego bloku `catch`.
    
