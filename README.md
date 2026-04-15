@@ -6,7 +6,7 @@
 
 #### 1.1. Wymagania funkcjonalne
 
-* Silne i statyczne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`), złożonych (`File`, `Fileset`, `Directory`, `Error`) oraz wyliczeniowych, wspierane przez mechanizm lokalnej inferencji typów.
+* Silne i statyczne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`), złożonych (`File`, `Fileset`, `Directory`, `Error`) oraz wyliczeniowych, wspierane przez mechanizm lokalnej inferencji typów oraz inteligentnego rzutowania (Smart Casting) wewnątrz instrukcji warunkowych.
 * Interakcja z użytkownikiem poprzez konsolę (`print`, `input`) oraz obsługa standardowych strumieni `stdin`, `stdout` i `stderr`.
 * Bezpośrednie skanowanie struktury katalogów za pomocą dedykowanego konstruktora kolekcji (`Fileset`), tworzenie bezpiecznych "uchwytów" do pojedynczych bytów (`File`, `Directory`) oraz wykonywanie operacji dyskowych (kopiowanie, przenoszenie, usuwanie, zmiana nazw) poprzez wywoływanie metod na tych obiektach.
 * Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz metody strumieniowe pozwalające na łańcuchowe filtrowanie, sortowanie i iterację po wynikach wyszukiwania z wykorzystaniem niejawnego kontekstu ewaluacji i symbolu referencji (`$`).
@@ -171,7 +171,7 @@ Nazwy zmiennych, typów oraz funkcji podlegają rygorystycznym regułom. Narusze
 * Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i prowadzi do **błędu składniowego**.
 * Maksymalna długość identyfikatora wynosi **255 znaków**.
 * Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
-* Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `elif`, `while`, `int`, `File`, `true`, `false`). Próba użycia słowa kluczowego jako nazwy generuje **błąd składniowy**.
+* Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `elif`, `while`, `int`, `File`, `true`, `false`, `is`). Próba użycia słowa kluczowego jako nazwy generuje **błąd składniowy**.
 * Nazwy wbudowanych literałów błędów (np. `ValueError`, `IOError`) są chronionymi stałymi globalnymi. Próba użycia ich jako nazwy własnej zmiennej zostanie zablokowana i wygeneruje **błąd semantyczny**.
 * Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `input`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje **błąd semantyczny** (Redefinition of built-in identifier).
 * Z powyższych reguł wyłączony jest pojedynczy znak dolara (`$`). Jest to specjalny, wbudowany identyfikator referencyjny, pełniący rolę zmiennej lokalnej wyłącznie wewnątrz niejawnego kontekstu metod strumieniowych obiektu `Fileset` (np. `.where()` czy `.each()`). Próba przypisania do niego wartości (np. `$ = 5;`) lub użycia jako nazwy własnej funkcji skończy się błędem semantycznym.
@@ -199,6 +199,7 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych. |
 | `int` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja lewego operandu (`int`) do `float` przed porównaniem. |
 | `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja prawego operandu (`int`) do `float` przed porównaniem. |
+| `dowolny typ` | `is` | `Typ` (nazwa) | `bool` | Sprawdzenie typu. Zwraca `true`, jeśli lewy operand jest instancją typu podanego po prawej stronie (np. `file is File`). Operator ten uruchamia w analizatorze semantycznym mechanizm "Smart Castingu" wewnątrz instrukcji warunkowych. |
 | `dowolny typ` | `and`, `or` | `dowolny typ` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. Interpreter niejawnie rzutuje operandy na typ `bool` przed dokonaniem ewaluacji. |
 | `string` | `+` | `string` | `string` | Konkatenacja dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
@@ -231,7 +232,7 @@ Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest �
 | **3** | `-`, `!` | Operatory jednoargumentowe | Prawostronna |
 | **4** | `*`, `/` | Mnożenie i dzielenie | Lewostronna |
 | **5** | `+`, `-` | Dodawanie, odejmowanie, konkatenacja stringów, operacje na zbiorach | Lewostronna |
-| **6** | `<`, `<=`, `>`, `>=` | Operatory relacyjne | Niełączne |
+| **6** | `<`, `<=`, `>`, `>=`, `is` | Operatory relacyjne i sprawdzanie typu | Niełączne |
 | **7** | `==`, `!=` | Operatory porównania | Niełączne |
 | **8** | `and` | Koniunkcja logiczna | Lewostronna |
 | **9** | `or` | Alternatywa logiczna | Lewostronna |
@@ -505,14 +506,28 @@ Wykonuje blok kodu tak długo, jak długo podany warunek ewaluuje do `true`.
     ```
 
 #### 6.3. Pętla `foreach`
-Dedykowana pętla do bezpiecznego iterowania po wszystkich obiektach (`File` i `Directory`) znajdujących się wewnątrz zbioru `Fileset`. Zmienna iterująca nie wymaga podawania typu.
+Dedykowana pętla do bezpiecznego iterowania po wszystkich obiektach znajdujących się wewnątrz zbioru `Fileset`. Zmienna iterująca tworzona jest automatycznie i jest widoczna wyłącznie wewnątrz bloku pętli. Aby uniknąć przysłonięcia, identyfikator zmiennej iterującej musi być unikalny w stosunku do zmiennych zadeklarowanych w zewnętrznym zasięgu.
+
+Ponieważ zbiór `Fileset` może zawierać zarówno pliki, jak i katalogi, Analizator Semantyczny domyślnie traktuje zmienną iterującą jako **typ mieszany**, pozwalając na dostęp wyłącznie do współdzielonych właściwości (np. `.name`, `.path`).
+
+Aby bezpiecznie odwołać się do specyficznych właściwości (np. `.size` dla pliku), język oferuje dwa podejścia:
+1. **Filtrowanie zbioru przed pętlą:** Użycie metody `.filter_files()` gwarantuje kompilatorowi, że zbiór zawiera tylko pliki.
+2. **Smart Casting wewnątrz pętli:** Język wspiera operator `is`. Jeśli programista użyje wewnątrz pętli instrukcji warunkowej sprawdzającej typ (np. `if (element is File)`), Analizator Semantyczny w locie "zawęzi" typ tej zmiennej wyłącznie dla bloku kodu wewnątrz tego warunku, odblokowując dostęp do specyficznych właściwości.
+
 * *Przykład:*
     ```
-    images = Fileset("/home/user/Pictures").filter_files();
+    elementy = Fileset("/home/user/data");
     
-    foreach img in images {
-        print("Przetwarzam obraz: ", img.name);
-        print("Rozmiar: ", img.size, "bajtów");
+    foreach item in elementy {
+        print("Przetwarzam: ", item.name); # Dostępne zawsze
+        
+        if (item is File) {
+            # Wewnątrz tego bloku kompilator wie, że 'item' to na pewno File
+            print("Rozmiar pliku: ", item.size, " bajtów"); 
+        } 
+        elif (item is Directory) {
+            print("To jest podkatalog!");
+        }
     }
     ```
 
@@ -746,7 +761,7 @@ if_stmt             = "if", "(", expression, ")", block,
                     { "elif", "(", expression, ")", block }, 
                     [ "else", block ] ;
                    
-while_stmt           = "while", "(", expression, ")", block ;
+while_stmt          = "while", "(", expression, ")", block ;
 
 foreach_stmt        = "foreach", identifier, "in", expression, block ;
 
@@ -766,7 +781,7 @@ expression          = logic_or ;
 logic_or            = logic_and,      { "or", logic_and } ;
 logic_and           = equality,       { "and", equality } ;
 equality            = relational,     [ ("==" | "!="), relational ] ;
-relational          = additive,       [ ("<" | "<=" | ">" | ">="), additive ] ;
+relational          = additive,       [ ("<" | "<=" | ">" | ">="), additive | "is", type ] ;
 additive            = multiplicative, { ("+" | "-"), multiplicative } ;
 multiplicative      = cast,           { ("*" | "/"), cast } ;
 cast                = unary,          { "as", type } ;
@@ -844,7 +859,7 @@ Interpreter języka Loon został zaprojektowany w oparciu o architekturę potoko
 1. **Czytnik strumienia (Stream Reader):** Odpowiada za dostarczanie lekserowi znaków UTF-8 wraz z ich pełną lokalizacją. Czytnik śledzi jednocześnie trzy parametry: indeks bezwzględny (offset od początku strumienia) oraz współrzędne czytelne dla człowieka (numer wiersza i kolumny). Implementuje mechanizm "lookahead", niezbędny do rozpoznawania operatorów złożonych.
 2. **Analizator leksykalny (Lexer):** Realizuje proces leniwej tokenizacji, wykorzystuje zasadę Maximal Munch. Produkuje obiekty klasy Token, które przechowują typ, wartość oraz precyzyjną lokalizację (linia/kolumna).
 3. **Analizator składniowy (Parser):** Przetwarza strumień tokenów zgodnie z gramatyką EBNF i buduje AST. Stosuje mechanizm akumulacji błędów, pozwalający na kontynuowanie analizy po napotkaniu usterki składniowej.
-4. **Analizator semantyczny:** Moduł weryfikujący "sens" programu przed jego uruchomieniem. Realizuje lokalną inferencję typów (oraz niejawnie nadaje typ `Error` zmiennym w blokach `catch`), sprawdza ich zgodność w wyrażeniach, weryfikuje poprawność zasięgów i obowiązkową inicjalizację zmiennych przed użyciem. Waliduje również reguły L-Value (np. blokada przypisań do wyników funkcji lub właściwości tylko do odczytu, takich jak `.size`) oraz chroni wbudowane identyfikatory (funkcje takie jak `print` czy globalne literały błędów, np. `IOError`) przed przypadkowym nadpisaniem. Weryfikuje poprawność typów definiowanych przez użytkownika (sprawdza, czy identyfikator podany jako typ zmiennej faktycznie istnieje w tablicy symboli jako typ wyliczeniowy) oraz dba o wewnętrzną spójność tych typów (blokuje duplikowanie kluczy i przypisywanych wartości liczbowych). Nadzoruje również poprawność niejawnego kontekstu metod strumieniowych, gwarantując m.in., że specjalny identyfikator referencyjny `$` występuje wyłącznie wewnątrz argumentów funkcji takich jak `.where()` czy `.each()`. Weryfikuje również architekturę bloków `try/catch`: upewnia się, że ogólny blok `catch` (bez filtrowania błędu) zawsze znajduje się na samym końcu łańcucha (zapobiegając powstawaniu martwego kodu), oraz wymusza użycie identycznej nazwy dla zmiennej przechwytującej we wszystkich blokach danego łańcucha.
+4. **Analizator semantyczny:** Moduł weryfikujący "sens" programu przed jego uruchomieniem. Realizuje lokalną inferencję typów (oraz niejawnie nadaje typ `Error` zmiennym w blokach `catch`), sprawdza ich zgodność w wyrażeniach, weryfikuje poprawność zasięgów i obowiązkową inicjalizację zmiennych przed użyciem. Waliduje również reguły L-Value (np. blokada przypisań do wyników funkcji lub właściwości tylko do odczytu, takich jak `.size`) oraz chroni wbudowane identyfikatory (funkcje takie jak `print` czy globalne literały błędów, np. `IOError`) przed przypadkowym nadpisaniem. Weryfikuje poprawność typów definiowanych przez użytkownika (sprawdza, czy identyfikator podany jako typ zmiennej faktycznie istnieje w tablicy symboli jako typ wyliczeniowy) oraz dba o wewnętrzną spójność tych typów (blokuje duplikowanie kluczy i przypisywanych wartości liczbowych). Nadzoruje również poprawność niejawnego kontekstu metod strumieniowych, gwarantując m.in., że specjalny identyfikator referencyjny `$` występuje wyłącznie wewnątrz argumentów funkcji takich jak `.where()` czy `.each()`. Moduł ten realizuje również mechanizm Smart Castingu, pozwalając na bezpieczny dostęp do specyficznych właściwości obiektu, jeśli został on wcześniej sprawdzony za pomocą operatora `is` w instrukcji warunkowej. Weryfikuje również architekturę bloków `try/catch`: upewnia się, że ogólny blok `catch` (bez filtrowania błędu) zawsze znajduje się na samym końcu łańcucha (zapobiegając powstawaniu martwego kodu), oraz wymusza użycie identycznej nazwy dla zmiennej przechwytującej we wszystkich blokach danego łańcucha.
 5. **Interpreter:** Odpowiada za fizyczne wykonanie skryptu. Przechodzi po węzłach wygenerowanego drzewa AST, wykorzystując wzorzec projektowy Visitor. Wykonywanie rozpoczyna od węzła funkcji wskazanej przez użytkownika jako punkt wejścia. W trakcie ewaluacji wyrażeń strumieniowych na zbiorach `Fileset` (opartych pod spodem o strukturę Tree Set), Visitor dynamicznie zarządza niejawnym zasięgiem - na ułamek sekundy, w trakcie trwania iteracji, wstrzykuje właściwości analizowanego pliku oraz symbol `$` do lokalnej tablicy symboli, a następnie je usuwa. Interpreter realizuje ostateczną logikę operacji i bezpośrednio odpytuje system operacyjny.
 
 ---
@@ -867,7 +882,7 @@ W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następuj�
 1. **Testy jednostkowe:** 
    * Testowanie Lexera pod kątem poprawnego dzielenia trudnych ciągów znaków na tokeny oraz prawidłowej identyfikacji symbolu `$`.
    * Testowanie poprawnego budowania drzewa AST przez Parser w oparciu o reguły EBNF.
-   * Weryfikacja analizatora semantycznego: działanie lokalnej inferencji typów, rozwiązywanie zasięgów zmiennych, weryfikacja poprawności typów wyliczeniowych (unikalność kluczy i wartości, ochrona przed redefinicją), walidacja reguł L-value oraz ochrona wbudowanych identyfikatorów (wbudowanych funkcji i systemowych kodów błędów) przed nadpisaniem.
+   * Weryfikacja analizatora semantycznego: działanie lokalnej inferencji typów, rozwiązywanie zasięgów zmiennych, weryfikacja poprawności typów wyliczeniowych (unikalność kluczy i wartości, ochrona przed redefinicją), walidacja reguł L-value, ochrona wbudowanych identyfikatorów (wbudowanych funkcji i systemowych kodów błędów) przed nadpisaniem, weryfikacja architektury bloków `try/catch` (kolejność bloków i spójność nazw zmiennych przechwytujących), oraz testowanie mechanizmu Smart Castingu (poprawne zawężanie typów wewnątrz instrukcji warunkowych z użyciem operatora `is`).
    * Testowanie mechanizmu niejawnego kontekstu: weryfikacja poprawnego wstrzykiwania i usuwania zmiennych właściwości oraz symbolu referencyjnego `$` podczas ewaluacji wyrażeń strumieniowych (np. `.where()`).
    * Izolowane testy operacji na zbiorach uporządkowanych `Fileset` oraz testy walidacji konfliktów dyskowych w konstruktorach `File` i `Directory`.
 2. **Testy negatywne:** 
