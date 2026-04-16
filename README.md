@@ -358,7 +358,11 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 * **Reprezentacja obiektów:**
     * W przypadku przekazania do funkcji `print` lub `input` całego obiektu typu złożonego lub wyliczeniowego, mechanizm niejawnego rzutowania generuje jego ustandaryzowaną reprezentację tekstową:
         * Typy `File` oraz `Directory` rzutowane są do formatu ze znacznikiem typu i pełną ścieżką, np. `<File: /home/user/dokument.txt>`.
-        * Typ `Fileset` rzutowany jest do formatu informującego o aktualnej liczbie elementów: `<Fileset: contains 15 elements>`.
+        * Typ `Fileset` rzutowany jest do formatu zawierającego informację o liczbie elementów oraz bezpieczny podgląd zawartości (maksymalnie 3 pierwsze elementy pobrane ze zbioru, zgodnie z jego aktualnym porządkiem sortowania). Zapobiega to zalaniu konsoli przy ogromnych kolekcjach, dając jednocześnie podgląd faktycznego stanu kolekcji.
+          * *Przykłady:*
+            * Zbiór domyślny (alfabetyczny): `<Fileset [15 elements]: "/app/a.log", "/app/b.log", "/app/c.log", ...>`
+            * Zbiór po użyciu `.order_descending(size)`: `<Fileset [15 elements]: "/app/huge_video.mp4", "/app/database.tar.gz", "/app/archive.zip", ...>`
+            * Pusty zbiór: `<Fileset [empty]>`
         * Typ `Error` rzutowany jest do formatu zawierającego kod oraz wiadomość, np: `<Error [IOError]: Access denied>` lub `<Error [PermissionError]: Permission denied>`.
         * Wartości wyliczeniowe rzutowane są bezpośrednio na swoją dokładną nazwę tekstową (np. `"IOError"` lub `"CRITICAL"`).
 
@@ -702,11 +706,12 @@ float_literal   = int_literal, ".", digit, { digit } ;
 bool_literal    = "true" | "false" ;
 string_literal  = '"', { string_char }, '"' ;
 
-keyword         = "int" | "float" | "bool" | "string" 
-                | "File" | "Directory" | "Fileset" | "Error"
-                | "if" | "elif" | "else" | "while" | "foreach" | "in" 
+type_keyword    = "int" | "float" | "bool" | "string" 
+                | "File" | "Directory" | "Fileset" | "Error" ;
+
+keyword         = "if" | "elif" | "else" | "while" | "foreach" | "in" 
                 | "break" | "continue" | "try" | "catch" 
-                | "return" | "and" | "or" | "as" | "is";
+                | "return" | "and" | "or" | "as" | "is" ;
 
 operator        = "+" | "-" | "*" | "/" | "==" | "!=" 
                 | "<" | "<=" | ">" | ">=" | "!" | "="
@@ -735,12 +740,10 @@ global_declaration  = function_def | enum_def ;
 enum_def            = identifier, "{", enum_item, { ",", enum_item }, "}" ;
 enum_item           = identifier, [ "=", int_literal ] ;
 
-type                = "int" | "float" | "bool" | "string" 
-                    | "File" | "Directory" | "Fileset" 
-                    | "Error" | identifier ;
+type                = type_keyword | identifier ;
 
-function_def        = identifier, "(", [ parameters ], ")", [ type ], block ;
-parameters          = parameter, { ",", parameter } ;
+function_def        = identifier, "(", parameters, ")", [ type ], block ;
+parameters          = [ parameter, { ",", parameter } ] ;
 parameter           = type, identifier, [ "=", expression ] ;
 
 block               = "{", { statement }, "}" ;
@@ -753,7 +756,6 @@ statement           = block
                     | return_stmt
                     | break_stmt
                     | continue_stmt
-                    | assignment_stmt
                     | expression_stmt
                     | enum_def ;
 
@@ -772,22 +774,22 @@ return_stmt         = "return", [ expression ], ";" ;
 break_stmt          = "break", ";" ;
 continue_stmt       = "continue", ";" ;
 
-assignment_stmt     = assignment, ";" ;
-assignment          = postfix, assign_op, ( assignment | expression ) ;
-assign_op           = "=" | "+=" | "-=" | "*=" | "/=" ;
 expression_stmt     = expression, ";" ;
+expression          = assignment ;
 
-expression          = logic_or ;
-logic_or            = logic_and,      { "or", logic_and } ;
-logic_and           = equality,       { "and", equality } ;
-equality            = relational,     [ ("==" | "!="), relational ] ;
-relational          = additive,       [ ("<" | "<=" | ">" | ">="), additive | "is", type ] ;
+assignment          = logic_or, [ "=", assignment | compound_op, logic_or ] ;
+compound_op         = "+=" | "-=" | "*=" | "/=" ;
+logic_or            = logic_and, { "or", logic_and } ;
+logic_and           = equality,  { "and", equality } ;
+equality            = relational, [ ("==" | "!="), relational ] ;
+relational          = additive,   [ ( ("<" | "<=" | ">" | ">="), additive ) | ( "is", type ) ] ;
 additive            = multiplicative, { ("+" | "-"), multiplicative } ;
 multiplicative      = cast,           { ("*" | "/"), cast } ;
-cast                = unary,          { "as", type } ;
-unary               =                 { "-" | "!" }, postfix ;
+cast                = unary, { "as", type } ;
+unary               = { "-" | "!" }, postfix ;
 
-postfix             = primary, { ( ".", identifier ) | ( "(", [ arguments ], ")" ) } ;
+postfix             = primary, [ "(", [ arguments ], ")" ], 
+                      { ".", identifier, [ "(", [ arguments ], ")" ] } ;
 
 primary             = literal
                     | "(", expression, ")"
