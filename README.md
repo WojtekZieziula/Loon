@@ -741,7 +741,7 @@ program             = { global_declaration } ;
 global_declaration  = function_def | enum_def ;
 
 enum_def            = identifier, "{", enum_item, { ",", enum_item }, "}" ;
-enum_item           = identifier, [ "=", int_literal ] ;
+enum_item           = identifier, [ "=", [ "-" ], int_literal ] ;
 
 type                = type_keyword | identifier ;
 
@@ -753,7 +753,7 @@ required_list       = required_param, { ",", required_param } ;
 optional_list       = optional_param, { ",", optional_param } ;
 
 required_param      = type, identifier ;
-optional_param      = type, identifier, "=", expression ;
+optional_param      = type, identifier, "=", logic_or ;
 
 block               = "{", { statement }, "}" ;
 
@@ -788,28 +788,32 @@ expression          = assignment ;
 
 assignment          = logic_or, [ "=", assignment | compound_op, logic_or ] ;
 compound_op         = "+=" | "-=" | "*=" | "/=" ;
+
 logic_or            = logic_and, { "or", logic_and } ;
 logic_and           = equality,  { "and", equality } ;
 equality            = relational, [ ("==" | "!="), relational ] ;
 relational          = additive,   [ ( ("<" | "<=" | ">" | ">="), additive ) | ( "is", type ) ] ;
 additive            = multiplicative, { ("+" | "-"), multiplicative } ;
-multiplicative      = cast,           { ("*" | "/"), cast } ;
-cast                = unary, { "as", type } ;
-unary               = { "-" | "!" }, postfix ;
+multiplicative      = unary, { ("*" | "/"), unary } ;
+unary               = { "-" | "!" }, cast ;
+cast                = postfix, { "as", type } ;
 
 postfix             = primary, [ "(", [ arguments ], ")" ], 
                       { ".", identifier, [ "(", [ arguments ], ")" ] } ;
 
 primary             = literal
                     | "(", expression, ")"
+                    | type_instantiation
                     | identifier ;
+
+type_instantiation  = type_keyword, "(", [ arguments ], ")" ;
 
 arguments           = positional_list, [ ",", named_list ]
                     | named_list ;
 
-positional_list     = expression, { ",", expression } ;
+positional_list     = logic_or, { ",", logic_or } ;
 named_list          = named_argument, { ",", named_argument } ;
-named_argument      = identifier, "=", expression ;
+named_argument      = identifier, "=", logic_or ;
 
 literal             = int_literal 
                     | float_literal 
