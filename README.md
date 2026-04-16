@@ -236,7 +236,8 @@ Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest �
 | **7** | `==`, `!=` | Operatory porównania | Niełączne |
 | **8** | `and` | Koniunkcja logiczna | Lewostronna |
 | **9** | `or` | Alternatywa logiczna | Lewostronna |
-| **10** | `=`, `+=`, `-=`, `*=`, `/=` | Przypisanie i przypisanie złożone | Prawostronna |
+| **10** | `=` | Przypisanie | Prawostronna |
+| **10** | `+=`, `-=`, `*=`, `/=` | Przypisanie złożone | Niełączne |
 
 *Przykłady:*
 * **Łączność lewostronna:** Operacje są grupowane od lewej do prawej. 
@@ -276,6 +277,7 @@ Język udostępnia operator `as` dokonujący jawnej konwersji typów (`expressio
 ### 4. Funkcje
 
 Język pozwala na definiowanie własnych podprogramów w postaci funkcji. Ze względu na silne i statyczne typowanie, każda funkcja musi jawnie określać typy przyjmowanych argumentów oraz typ zwracanej wartości (jeśli funkcja nie zwraca wartości, deklaracja typu zwrotnego jest pomijana).
+Wszystkie funkcje muszą być deklarowane na globalnym poziomie skryptu. Język nie wspiera funkcji zagnieżdżonych (definiowania funkcji wewnątrz innej funkcji). Próba takiej deklaracji zostanie natychmiast odrzucona przez Parser jako błąd składniowy.
 
 #### 4.1. Deklaracja i wywoływanie
 Definicja funkcji rozpoczyna się bezpośrednio od unikalnej nazwy, po której następuje lista parametrów w nawiasach okrągłych. Jeśli funkcja zwraca wartość, typ zwracany podawany jest za nawiasami. Ciało funkcji znajduje się w nawiasach klamrowych. 
@@ -655,7 +657,8 @@ Język standaryzuje błędy czasu wykonania za pomocą 6 wbudowanych literałów
 
 ### 8. Struktura programu, uruchomienie i wejście/wyjście
 
-* Cały kod wykonywalny (logika, przypisania zmiennych, pętle) musi znajdować się wewnątrz definicji funkcji. Język **nie dopuszcza** zmiennych globalnych. Jedynym dozwolonym wyjątkiem na poziomie pliku są deklaracje funkcji oraz globalne definicje typów wyliczeniowych.
+* Cały kod wykonywalny (logika, przypisania zmiennych, pętle) musi znajdować się wewnątrz definicji funkcji. Język **nie dopuszcza** zmiennych globalnych. Jedynym dozwolonym wyjątkiem na poziomie pliku są deklaracje funkcji oraz globalne definicje typów wyliczeniowych. Język zabrania również tworzenia funkcji zagnieżdżonych.
+
 * Interpreter jest aplikacją konsolową. Aby wykonać logikę zawartą w skrypcie, użytkownik musi wywołać interpreter, wskazując plik źródłowy, nazwę funkcji (stanowiącą punkt wejścia) oraz ewentualne argumenty, które ta funkcja przyjmuje.
 
 *Format wywołania:*
@@ -743,8 +746,14 @@ enum_item           = identifier, [ "=", int_literal ] ;
 type                = type_keyword | identifier ;
 
 function_def        = identifier, "(", parameters, ")", [ type ], block ;
-parameters          = [ parameter, { ",", parameter } ] ;
-parameter           = type, identifier, [ "=", expression ] ;
+parameters          = [ required_list, [ ",", optional_list ] 
+                      | optional_list ] ;
+
+required_list       = required_param, { ",", required_param } ;
+optional_list       = optional_param, { ",", optional_param } ;
+
+required_param      = type, identifier ;
+optional_param      = type, identifier, "=", expression ;
 
 block               = "{", { statement }, "}" ;
 
@@ -795,8 +804,12 @@ primary             = literal
                     | "(", expression, ")"
                     | identifier ;
 
-call_argument       = [ identifier, "=" ], expression ;
-arguments           = call_argument, { ",", call_argument } ;
+arguments           = positional_list, [ ",", named_list ]
+                    | named_list ;
+
+positional_list     = expression, { ",", expression } ;
+named_list          = named_argument, { ",", named_argument } ;
+named_argument      = identifier, "=", expression ;
 
 literal             = int_literal 
                     | float_literal 
