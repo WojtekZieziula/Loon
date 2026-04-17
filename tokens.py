@@ -59,7 +59,7 @@ KEYWORDS = {
 
 TYPE_KEYWORDS = {
     "int", "float", "bool", "string", 
-    "File", "Directory", "Fileset", "Error", "Enum"
+    "File", "Directory", "Fileset", "Error"
 }
 
 
