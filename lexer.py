@@ -1,4 +1,5 @@
 from tokens import Token, TokenType, KEYWORDS, TYPE_KEYWORDS, BOOL_KEYWORDS
+from stream_reader import StreamReader
 
 
 PUNCTUATION = {
@@ -21,113 +22,92 @@ OPERATORS = {
 
 
 class Lexer:
-    def __init__(self, source_code: str) -> None:
-        self.source_code = source_code
-        self.offset = 0
-        self.line = 1
-        self.column = 1
-        self.current_char = self.source_code[self.offset] if len(self.source_code) > 0 else None
+    def __init__(self, reader: StreamReader) -> None:
+        self.reader = reader
 
     def get_next_token(self) -> Token:
         """Reads the source code character by character and produces the next available Token."""
-        while self.current_char is not None:
+        while self.reader.current_char is not None:
             
             # skip whitespace
-            if self.current_char.isspace():
+            if self.reader.current_char.isspace():
                 self._skip_whitespace()
                 continue
 
             # skip comments
-            if self.current_char == '#':
+            if self.reader.current_char == '#':
                 self._skip_comment()
                 continue
                 
             # FREEZE THE STARTING POSITION FOR THE TOKEN
-            start_offset = self.offset
-            start_line = self.line
-            start_col = self.column
+            start_offset = self.reader.offset
+            start_line = self.reader.line
+            start_col = self.reader.column
             
             # special '$' identifier
-            if self.current_char == '$':
-                self._advance()
+            if self.reader.current_char == '$':
+                self.reader.advance()
                 return Token(TokenType.IDENTIFIER, "$", start_line, start_col, start_offset)
                 
             # variables and keywords (must start with a letter)
-            if self.current_char.isalpha():
+            if self.reader.current_char.isalpha():
                 return self._read_identifier(start_line, start_col, start_offset)
 
             # operators
-            if self.current_char in OPERATORS:
-                char = self.current_char
+            if self.reader.current_char in OPERATORS:
+                char = self.reader.current_char
                 single_type, double_type = OPERATORS[char]
-                self._advance()
+                self.reader.advance()
                 
-                if self.current_char == '=':
-                    self._advance()
+                if self.reader.current_char == '=':
+                    self.reader.advance()
                     return Token(double_type, char + "=", start_line, start_col, start_offset)
                 
                 return Token(single_type, char, start_line, start_col, start_offset)
 
             # punctuation
-            if self.current_char in PUNCTUATION:
-                char = self.current_char
+            if self.reader.current_char in PUNCTUATION:
+                char = self.reader.current_char
                 token_type = PUNCTUATION[char]
-                self._advance()
+                self.reader.advance()
                 return Token(token_type, char, start_line, start_col, start_offset)
 
             # numbers
-            if self.current_char.isdigit():
+            if self.reader.current_char.isdigit():
                 return self._read_number(start_line, start_col, start_offset)
 
             # strings
-            if self.current_char == '"':
+            if self.reader.current_char == '"':
                 return self._read_string(start_line, start_col, start_offset)
 
             # error handling
-            char = self.current_char
-            self._advance()
+            char = self.reader.current_char
+            self.reader.advance()
             raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unexpected character '{char}'.")
         
-        return Token(TokenType.EOF, None, self.line, self.column, self.offset)
-
-    def _advance(self) -> None:
-        """Moves the pointer to the next character and precisely tracks lines and columns."""
-        if self.current_char == '\n':
-            self.line += 1
-            self.column = 0
-
-        self.offset += 1
-        if self.offset > len(self.source_code) - 1:
-            self.current_char = None
-        else:
-            self.current_char = self.source_code[self.offset]
-            self.column += 1
-
-    def _peek(self) -> str | None:
-        """Returns the next character without consuming it, or None if the end of the file is reached."""
-        peek_offset = self.offset + 1
-        if peek_offset > len(self.source_code) - 1:
-            return None
-        return self.source_code[peek_offset]
+        return Token(TokenType.EOF, None, self.reader.line, self.reader.column, self.reader.offset)
 
     def _skip_whitespace(self) -> None:
         """Consumes all consecutive spaces, tabs, and newlines."""
-        while self.current_char is not None and self.current_char.isspace():
-            self._advance()
+        while self.reader.current_char is not None and self.reader.current_char.isspace():
+            self.reader.advance()
 
     def _skip_comment(self) -> None:
         """Consumes everything after the '#' symbol until the end of the line."""
-        while self.current_char is not None and self.current_char != '\n':
-            self._advance()
+        while self.reader.current_char is not None and self.reader.current_char != '\n':
+            self.reader.advance()
 
     def _read_identifier(self, start_line: int, start_col: int, start_offset: int) -> Token:
         """Consumes a sequence of alphanumeric characters or underscores to form an identifier or keyword."""
         value = ""
         # as long as it is a letter, digit, or underscore
-        while self.current_char is not None and (self.current_char.isalnum() or self.current_char == '_'):
-            value += self.current_char
-            self._advance()
+        while self.reader.current_char is not None and (self.reader.current_char.isalnum() or self.reader.current_char == '_'):
+            value += self.reader.current_char
+            self.reader.advance()
             
+        if len(value) > 255:
+            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Identifier exceeds maximum length of 255 characters.")
+        
         # quick lookup in Sets
         if value in KEYWORDS:
             return Token(TokenType.KEYWORD, value, start_line, start_col, start_offset)
@@ -142,9 +122,9 @@ class Lexer:
     def _consume_digits(self) -> str:
         """Consumes consecutive digits and returns them as a single string."""
         digits = ""
-        while self.current_char is not None and self.current_char.isdigit():
-            digits += self.current_char
-            self._advance()
+        while self.reader.current_char is not None and self.reader.current_char.isdigit():
+            digits += self.reader.current_char
+            self.reader.advance()
         return digits
 
     def _read_number(self, start_line: int, start_col: int, start_offset: int) -> Token:
@@ -152,16 +132,18 @@ class Lexer:
         # consuming the first batch of digits
         value_str = self._consume_digits()
         
+        if len(value_str) > 1 and value_str.startswith('0'):
+            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal. Numbers cannot have leading zeros.")
+        
         # float check
-        if self.current_char == '.' and (self._peek() and self._peek().isdigit()):
-            self._advance()          # consume the dot
+        if self.reader.current_char == '.' and (self.reader.peek() and self.reader.peek().isdigit()):
+            self.reader.advance()          # consume the dot
             value_str += "." + self._consume_digits()
             is_float = True
         else:
             is_float = False
 
-        # detects invalid identifiers, like 123var
-        if self.current_char is not None and (self.current_char.isalpha() or self.current_char == '_'):
+        if self.reader.current_char is not None and (self.reader.current_char.isalpha() or self.reader.current_char == '_'):
             raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal or identifier starting with a digit.")
 
         if is_float:
@@ -169,35 +151,35 @@ class Lexer:
         return Token(TokenType.INT_LITERAL, int(value_str), start_line, start_col, start_offset)
 
     def _read_string(self, start_line: int, start_col: int, start_offset: int) -> Token:
-            """Consumes characters inside quotes to produce a string literal token, handling escape sequences."""
-            self._advance() # skip the opening quote '"'
-            value = ""
+        """Consumes characters inside quotes to produce a string literal token, handling escape sequences."""
+        self.reader.advance() # skip the opening quote '"'
+        value = ""
+        
+        while self.reader.current_char is not None and self.reader.current_char != '"':
+            # multi-line strings are not allowed
+            if self.reader.current_char == '\n':
+                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unterminated string. Strings cannot span multiple lines.")
             
-            while self.current_char is not None and self.current_char != '"':
-                # multi-line strings are not allowed
-                if self.current_char == '\n':
-                    raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unterminated string. Strings cannot span multiple lines.")
+            if self.reader.current_char == '\\':
+                self.reader.advance()
                 
-                if self.current_char == '\\':                           # escape characters handling
-                    self._advance()                                      # skip the '\'
+                if self.reader.current_char is None:
+                    break
                     
-                    if self.current_char is None:
-                        break
-                        
-                    if self.current_char == 'n': value += '\n'
-                    elif self.current_char == 't': value += '\t'
-                    elif self.current_char == '"': value += '"'
-                    elif self.current_char == '\\': value += '\\'
-                    else: value += "\\" + self.current_char             # unknown escape character
-                else:
-                    value += self.current_char
-                    
-                self._advance()
+                if self.reader.current_char == 'n': value += '\n'
+                elif self.reader.current_char == 't': value += '\t'
+                elif self.reader.current_char == '"': value += '"'
+                elif self.reader.current_char == '\\': value += '\\'
+                else: value += "\\" + self.reader.current_char
+            else:
+                value += self.reader.current_char
                 
-            if self.current_char is None:
-                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unterminated string at end of file.")
-                
-            self._advance() # skip the closing quote '"'
-            return Token(TokenType.STRING_LITERAL, value, start_line, start_col, start_offset)
+            self.reader.advance()
+            
+        if self.reader.current_char is None:
+            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unterminated string at end of file.")
+            
+        self.reader.advance() # skip the closing quote '"'
+        return Token(TokenType.STRING_LITERAL, value, start_line, start_col, start_offset)
 
     
