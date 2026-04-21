@@ -97,7 +97,8 @@ Język operuje na 9 podstawowych typach danych:
 9. **Typy Wyliczeniowe**
    * Język pozwala na definiowanie własnych, nazwanych typów wyliczeniowych za pomocą składni klamrowej. Typy te mogą być deklarowane **globalnie** (co pozwala na używanie ich jako typów parametrów między funkcjami) lub **lokalnie** (tylko na potrzeby wewnętrznej funkcji).
    * Konstruktor automatycznie i niejawnie przypisuje wartościom kolejne liczby całkowite (indeksowane od `0`). Programista może jednak **jawnie nadpisać wartość liczbową** dla wybranego literału za pomocą operatora przypisania. Kolejne literały będą kontynuować inkrementację od ostatniej podanej wartości.
-     *Przykład:*
+   
+   *Przykład:*
      ```
      Status {
          START,       # domyślnie 0
@@ -109,14 +110,15 @@ Język operuje na 9 podstawowych typach danych:
     * Typy wyliczeniowe podlegają ścisłym regułom unikalności, a ich naruszenie generuje błąd semantyczny:
         * **Unikalność kluczy:** Wewnątrz jednego typu wyliczeniowego nazwy składowych nie mogą się powtarzać (np. `Color { RED, RED }` jest zabronione).
         * **Unikalność wartości:** Przypisane wartości liczbowe nie mogą się dublować.
-        *Przykład:*
-        ```
-        Color { 
-            RED,         # domyślnie 0
-            GREEN,       # domyślnie 1
-            BLUE = 0     # BŁĄD SEMANTYCZNY: Wartość 0 jest już przypisana do RED
-        }
-        ```
+    
+    *Przykład:*
+    ```
+    Color { 
+        RED,         # domyślnie 0
+        GREEN,       # domyślnie 1
+        BLUE = 0     # BŁĄD SEMANTYCZNY: Wartość 0 jest już przypisana do RED
+    }
+    ```
    * Dostęp do poszczególnych wartości odbywa się poprzez notację kropkową wywoływaną na nazwie typu: `Status.START`.
    * Wartości wyliczeniowe można porównywać operatorami równości (`==`, `!=`), rzutować na tekst operatorem `as string` (zwraca dokładną nazwę literału, np. `"ERROR"`) oraz rzutować na liczbę operatorem `as int` (zwraca wewnętrzny indeks/kod błędu).
    * Interpreter dostarcza również gotowy zestaw wbudowanych literałów wyliczeniowych, dedykowanych wyłącznie do obsługi błędów (wartości: `ValueError`, `PermissionError`, `IOError`, `LimitExceeded`, `ArithmeticError`, `UnknownError`). Posiadają one na sztywno przypisane kody systemowe (zgodnie z tabelą w sekcji 7.4). Są one traktowane jako globalne stałe i używa się ich bezpośrednio (bez kropki).
@@ -168,14 +170,14 @@ Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. A
 Nazwy zmiennych, typów oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych zasad jest wyłapywane przez interpreter na różnych etapach analizy kodu, w zależności od natury błędu:
 
 * Identyfikator może składać się wyłącznie z małych i wielkich liter alfabetu angielskiego (`a-z`, `A-Z`), cyfr (`0-9`) oraz znaku podkreślenia (`_`). Użycie niedozwolonego znaku (np. `@`, `&`) skutkuje **błędem leksykalnym**.
-* Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i prowadzi do **błędu składniowego**.
+* Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i prowadzi do **błędu leksykalnego**.
 * Maksymalna długość identyfikatora wynosi **255 znaków**.
 * Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
 * Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `elif`, `while`, `int`, `File`, `true`, `false`, `is`). Próba użycia słowa kluczowego jako nazwy generuje **błąd składniowy**.
 * Nazwy wbudowanych literałów błędów (np. `ValueError`, `IOError`) są chronionymi stałymi globalnymi. Próba użycia ich jako nazwy własnej zmiennej zostanie zablokowana i wygeneruje **błąd semantyczny**.
 * Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `input`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje **błąd semantyczny** (Redefinition of built-in identifier).
 * Z powyższych reguł wyłączony jest pojedynczy znak dolara (`$`). Jest to specjalny, wbudowany identyfikator referencyjny, pełniący rolę zmiennej lokalnej wyłącznie wewnątrz niejawnego kontekstu metod strumieniowych obiektu `Fileset` (np. `.where()` czy `.each()`). Próba przypisania do niego wartości (np. `$ = 5;`) lub użycia jako nazwy własnej funkcji skończy się błędem semantycznym.
-* Przestrzeń nazw dla **funkcji** oraz **typów wyliczeniowych** jest wspólna i chroniona. Próba zdefiniowania dwóch funkcji o tej samej nazwie, dwóch Enumów o tej samej nazwie, lub Enuma o nazwie istniejącej funkcji (i odwrotnie) zostanie zablokowana i wygeneruje **błąd semantyczny** (Redefinition of identifier).
+* Przestrzeń nazw dla **funkcji** oraz **typów wyliczeniowych** jest wspólna i chroniona. Próba zdefiniowania dwóch funkcji o tej samej nazwie, dwóch typów wyliczeniowych o tej samej nazwie, lub typ wyliczeniowy o nazwie istniejącej funkcji (i odwrotnie) zostanie zablokowana i wygeneruje **błąd semantyczny** (Redefinition of identifier).
 
 ---
 
@@ -706,15 +708,15 @@ identifier      = "$" | ( letter, { letter | digit | "_" } ) ;
 
 int_literal     = "0" | (non_zero_digit, { digit }) ;
 float_literal   = int_literal, ".", digit, { digit } ;
-bool_literal    = "true" | "false" ;
 string_literal  = '"', { string_char }, '"' ;
-
-type_keyword    = "int" | "float" | "bool" | "string" 
-                | "File" | "Directory" | "Fileset" | "Error" ;
+bool_literal    = "true" | "false" ;
 
 keyword         = "if" | "elif" | "else" | "while" | "foreach" | "in" 
                 | "break" | "continue" | "try" | "catch" 
                 | "return" | "and" | "or" | "as" | "is" ;
+
+type_keyword    = "int" | "float" | "bool" | "string" 
+                | "File" | "Directory" | "Fileset" | "Error" ;
 
 operator        = "+" | "-" | "*" | "/" | "==" | "!=" 
                 | "<" | "<=" | ">" | ">=" | "!" | "="
@@ -786,7 +788,7 @@ continue_stmt       = "continue", ";" ;
 expression_stmt     = expression, ";" ;
 expression          = assignment ;
 
-assignment          = logic_or, [ "=", assignment | compound_op, logic_or ] ;
+assignment          = logic_or, [ ( "=", assignment ) | ( compound_op, logic_or ) ] ;
 compound_op         = "+=" | "-=" | "*=" | "/=" ;
 
 logic_or            = logic_and, { "or", logic_and } ;
