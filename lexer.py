@@ -100,14 +100,14 @@ class Lexer:
     def _read_identifier(self, start_line: int, start_col: int, start_offset: int) -> Token:
         """Consumes a sequence of alphanumeric characters or underscores to form an identifier or keyword."""
         value = ""
-        # as long as it is a letter, digit, or underscore
-        while self.reader.current_char is not None and (self.reader.current_char.isalnum() or self.reader.current_char == '_'):
+        
+        while len(value) < 255 and self._is_id_char(self.reader.current_char):
             value += self.reader.current_char
             self.reader.advance()
-            
-        if len(value) > 255:
-            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Identifier exceeds maximum length of 255 characters.")
         
+        if self._skip_excess_identifier_chars():
+            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Identifier exceeds maximum length of 255 characters.")
+
         # quick lookup in Sets
         if value in KEYWORDS:
             return Token(TokenType.KEYWORD, value, start_line, start_col, start_offset)
@@ -119,13 +119,20 @@ class Lexer:
         else:
             return Token(TokenType.IDENTIFIER, value, start_line, start_col, start_offset)
 
-    def _consume_digits(self) -> str:
-        """Consumes consecutive digits and returns them as a single string."""
-        digits = ""
-        while self.reader.current_char is not None and self.reader.current_char.isdigit():
-            digits += self.reader.current_char
+    def _is_id_char(self, char: str | None) -> bool:
+        """Checks if a character is a valid part of an identifier (letter, digit, or underscore)."""
+        return char is not None and (char.isalnum() or char == '_')
+
+    def _skip_excess_identifier_chars(self) -> bool:
+        """
+        Consumes leftover identifier characters after the length limit is reached.
+        Returns True if any excess characters were actually skipped.
+        """
+        excess_found = False
+        while self._is_id_char(self.reader.current_char):
+            excess_found = True
             self.reader.advance()
-        return digits
+        return excess_found
 
     def _read_number(self, start_line: int, start_col: int, start_offset: int) -> Token:
         """Consumes digits (and optionally a decimal point) to produce an Integer or Float literal token."""
@@ -135,44 +142,54 @@ class Lexer:
         if len(value_str) > 1 and value_str.startswith('0'):
             raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal. Numbers cannot have leading zeros.")
         
+        # by default we assume our number is integer
+        token_type = TokenType.INT_LITERAL
+        peek_char = self.reader.peek()
+
         # float check
-        if self.reader.current_char == '.' and (self.reader.peek() and self.reader.peek().isdigit()):
+        if self.reader.current_char == '.' and peek_char is not None and peek_char.isdigit():
             self.reader.advance()          # consume the dot
             value_str += "." + self._consume_digits()
-            is_float = True
-        else:
-            is_float = False
+            token_type = TokenType.FLOAT_LITERAL
 
-        if self.reader.current_char is not None and (self.reader.current_char.isalpha() or self.reader.current_char == '_'):
+        if self._is_id_char(self.reader.current_char):
             raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal or identifier starting with a digit.")
 
-        if is_float:
-            return Token(TokenType.FLOAT_LITERAL, float(value_str), start_line, start_col, start_offset)
-        return Token(TokenType.INT_LITERAL, int(value_str), start_line, start_col, start_offset)
+        parsed_value = float(value_str) if token_type == TokenType.FLOAT_LITERAL else int(value_str)
+        return Token(token_type, parsed_value, start_line, start_col, start_offset)
+    
+    def _consume_digits(self) -> str:
+        """Consumes consecutive digits and returns them as a single string."""
+        digits = ""
+        while self.reader.current_char is not None and self.reader.current_char.isdigit():
+            digits += self.reader.current_char
+            self.reader.advance()
+        return digits
 
     def _read_string(self, start_line: int, start_col: int, start_offset: int) -> Token:
         """Consumes characters inside quotes to produce a string literal token, handling escape sequences."""
         self.reader.advance() # skip the opening quote '"'
         value = ""
         
+        escape_map = {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}
+
         while self.reader.current_char is not None and self.reader.current_char != '"':
+            char = self.reader.current_char
+
             # multi-line strings are not allowed
-            if self.reader.current_char == '\n':
+            if char == '\n':
                 raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unterminated string. Strings cannot span multiple lines.")
             
-            if self.reader.current_char == '\\':
+            if char == '\\':
                 self.reader.advance()
+                escaped_char = self.reader.current_char
                 
-                if self.reader.current_char is None:
+                if escaped_char is None:
                     break
                     
-                if self.reader.current_char == 'n': value += '\n'
-                elif self.reader.current_char == 't': value += '\t'
-                elif self.reader.current_char == '"': value += '"'
-                elif self.reader.current_char == '\\': value += '\\'
-                else: value += "\\" + self.reader.current_char
+                value += escape_map.get(escaped_char, "\\" + escaped_char)
             else:
-                value += self.reader.current_char
+                value += char
                 
             self.reader.advance()
             
@@ -181,5 +198,3 @@ class Lexer:
             
         self.reader.advance() # skip the closing quote '"'
         return Token(TokenType.STRING_LITERAL, value, start_line, start_col, start_offset)
-
-    
