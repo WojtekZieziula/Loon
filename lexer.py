@@ -144,13 +144,13 @@ class Lexer:
         
         # by default we assume our number is integer
         token_type = TokenType.INT_LITERAL
-        peek_char = self.reader.peek()
 
-        # float check
-        if self.reader.current_char == '.' and peek_char is not None and peek_char.isdigit():
-            self.reader.advance()          # consume the dot
-            value_str += "." + self._consume_digits()
-            token_type = TokenType.FLOAT_LITERAL
+        if self.reader.current_char == '.':
+            peek_char = self.reader.peek()
+            if peek_char is not None and peek_char.isdigit():
+                self.reader.advance()          # consume the dot
+                value_str += "." + self._consume_digits()
+                token_type = TokenType.FLOAT_LITERAL
 
         if self._is_id_char(self.reader.current_char):
             raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal or identifier starting with a digit.")
