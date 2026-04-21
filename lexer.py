@@ -153,8 +153,11 @@ class Lexer:
                 token_type = TokenType.FLOAT_LITERAL
 
         if self._is_id_char(self.reader.current_char):
+            while self._is_id_char(self.reader.current_char):
+                self.reader.advance()
+                
             raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal or identifier starting with a digit.")
-
+            
         parsed_value = float(value_str) if token_type == TokenType.FLOAT_LITERAL else int(value_str)
         return Token(token_type, parsed_value, start_line, start_col, start_offset)
     

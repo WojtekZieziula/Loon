@@ -223,17 +223,25 @@ class TestLexer(unittest.TestCase):
         # '@' is not allowed
         with StreamReader.from_string("my_var @ another_var") as reader1:
             lexer1 = Lexer(reader1)
-            lexer1.get_next_token() # pożera 'my_var'
+            lexer1.get_next_token()
+            
             with self.assertRaises(ValueError) as context1:
                 lexer1.get_next_token()
             self.assertIn("Unexpected character '@'", str(context1.exception))
+            
+            self.assertEqual(lexer1.get_next_token().value, "another_var")
 
-        # identifier starts with number
-        with StreamReader.from_string("123badVar") as reader2:
+        # identifier starts with a number
+        with StreamReader.from_string("123badVar if") as reader2:
             lexer2 = Lexer(reader2)
+            
             with self.assertRaises(ValueError) as context2:
                 lexer2.get_next_token()
             self.assertIn("Invalid numeric literal or identifier starting with a digit", str(context2.exception))
+            
+            next_token = lexer2.get_next_token()
+            self.assertEqual(next_token.type, TokenType.KEYWORD)
+            self.assertEqual(next_token.value, "if")
                 
         # identifier starts with '_' 
         with StreamReader.from_string("_badVar") as reader3:
@@ -464,6 +472,20 @@ class TestLexer(unittest.TestCase):
                 lexer2.get_next_token()
             self.assertIn("Unterminated string at end of file", str(context2.exception))
 
+    def test_string_empty_and_escape_newline(self):
+        """Verifies empty strings and ensures \\n is converted to a real newline character."""
+        source_code = r'"" "123\n123"'
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            
+            token1 = lexer.get_next_token()
+            self.assertEqual(token1.type, TokenType.STRING_LITERAL)
+            self.assertEqual(token1.value, "")
+            
+            token2 = lexer.get_next_token()
+            self.assertEqual(token2.type, TokenType.STRING_LITERAL)
+            self.assertEqual(token2.value, "123\n123")
+            self.assertEqual(len(token2.value), 7)
 
 if __name__ == '__main__':
     unittest.main()
