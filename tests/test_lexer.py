@@ -242,7 +242,8 @@ class TestLexer(unittest.TestCase):
                 lexer3.get_next_token()
             self.assertIn("Unexpected character '_'", str(context3.exception))
 
-    def test_operators_and_maximal_munch(self):
+    def test_valid_operators(self):
+        """Tests that all valid operators defined in the language are tokenized correctly."""
         source_code = "= == + += - -= * *= / /= < <= > >= ! !="
         with StreamReader.from_string(source_code) as reader:
             lexer = Lexer(reader)
@@ -273,26 +274,167 @@ class TestLexer(unittest.TestCase):
 
             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
 
-    def test_numbers(self):
-        source_code = "0 123 3.14 0.005"
+    def test_invalid_operator_combinations_are_split(self):
+        """Ensures fake compound operators are split into individual tokens."""
+        source_code = "=> =<"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            
+            self.assertEqual(lexer.get_next_token().type, TokenType.ASSIGN)       # =
+            self.assertEqual(lexer.get_next_token().type, TokenType.GREATER)      # >
+            
+            self.assertEqual(lexer.get_next_token().type, TokenType.ASSIGN)       # =
+            self.assertEqual(lexer.get_next_token().type, TokenType.LESS)         # <
+
+            self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
+
+    def test_operators_maximal_munch(self):
+        """Tests ambiguous operator sequences glued together without spaces."""
+        
+        source_code = "+== !=== >=> ++"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            
+            self.assertEqual(lexer.get_next_token().type, TokenType.PLUS_ASSIGN)
+            self.assertEqual(lexer.get_next_token().type, TokenType.ASSIGN)
+            
+            self.assertEqual(lexer.get_next_token().type, TokenType.NEQ)
+            self.assertEqual(lexer.get_next_token().type, TokenType.EQ)
+            
+            self.assertEqual(lexer.get_next_token().type, TokenType.GREATER_EQ)
+            self.assertEqual(lexer.get_next_token().type, TokenType.GREATER)
+
+            self.assertEqual(lexer.get_next_token().type, TokenType.PLUS)
+            self.assertEqual(lexer.get_next_token().type, TokenType.PLUS)
+
+    def test_operators_no_spaces(self):
+        """Tests operators glued directly to variables, numbers, and punctuation."""
+        
+        source_code = "if(x>=-10.5){y+=1;}"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            
+            self.assertEqual(lexer.get_next_token().type, TokenType.KEYWORD)       # if
+            self.assertEqual(lexer.get_next_token().type, TokenType.LPAREN)        # (
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # x
+            self.assertEqual(lexer.get_next_token().type, TokenType.GREATER_EQ)    # >=
+            self.assertEqual(lexer.get_next_token().type, TokenType.MINUS)         # -
+            self.assertEqual(lexer.get_next_token().value, 10.5)                   # 10.5
+            self.assertEqual(lexer.get_next_token().type, TokenType.RPAREN)        # )
+            self.assertEqual(lexer.get_next_token().type, TokenType.LBRACE)        # {
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # y
+            self.assertEqual(lexer.get_next_token().type, TokenType.PLUS_ASSIGN)   # +=
+            self.assertEqual(lexer.get_next_token().value, 1)                      # 1
+            self.assertEqual(lexer.get_next_token().type, TokenType.SEMICOLON)     # ;
+            self.assertEqual(lexer.get_next_token().type, TokenType.RBRACE)        # }
+
+    def test_punctuation_tokens_isolated(self):
+        """Tests that all basic punctuation symbols are recognized in isolation."""
+        source_code = "( ) { } , ; ."
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+
+            self.assertEqual(lexer.get_next_token().type, TokenType.LPAREN)    # (
+            self.assertEqual(lexer.get_next_token().type, TokenType.RPAREN)    # )
+            self.assertEqual(lexer.get_next_token().type, TokenType.LBRACE)    # {
+            self.assertEqual(lexer.get_next_token().type, TokenType.RBRACE)    # }
+            self.assertEqual(lexer.get_next_token().type, TokenType.COMMA)     # ,
+            self.assertEqual(lexer.get_next_token().type, TokenType.SEMICOLON) # ;
+            self.assertEqual(lexer.get_next_token().type, TokenType.DOT)       # .
+            self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
+
+    def test_method_chaining_punctuation(self):
+        """Tests dense punctuation in method chaining contexts, extremely common in Loon."""
+        source_code = "$.files.each();"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # $
+            self.assertEqual(lexer.get_next_token().type, TokenType.DOT)           # .
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # files
+            self.assertEqual(lexer.get_next_token().type, TokenType.DOT)           # .
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # each
+            self.assertEqual(lexer.get_next_token().type, TokenType.LPAREN)        # (
+            self.assertEqual(lexer.get_next_token().type, TokenType.RPAREN)        # )
+            self.assertEqual(lexer.get_next_token().type, TokenType.SEMICOLON)     # ;
+
+    def test_standard_numbers(self):
+        """Tests standard integer and float tokenization, including valid zero handling."""
+        source_code = "0 123 3.14 0.005 0.0"
         with StreamReader.from_string(source_code) as reader:
             lexer = Lexer(reader)
 
             token1 = lexer.get_next_token()
-            self.assertEqual(token1.type, TokenType.INT_LITERAL)
             self.assertEqual(token1.value, 0)
+            self.assertEqual(token1.type, TokenType.INT_LITERAL)
 
-            t2 = lexer.get_next_token()
-            self.assertEqual(t2.type, TokenType.INT_LITERAL)
-            self.assertEqual(t2.value, 123)
+            token2 = lexer.get_next_token()
+            self.assertEqual(token2.value, 123)
+            self.assertEqual(token2.type, TokenType.INT_LITERAL)
 
-            t3 = lexer.get_next_token()
-            self.assertEqual(t3.type, TokenType.FLOAT_LITERAL)
-            self.assertEqual(t3.value, 3.14)
+            token3 = lexer.get_next_token()
+            self.assertEqual(token3.value, 3.14)
+            self.assertEqual(token3.type, TokenType.FLOAT_LITERAL)
 
-            t4 = lexer.get_next_token()
-            self.assertEqual(t4.type, TokenType.FLOAT_LITERAL)
-            self.assertEqual(t4.value, 0.005)
+            token4 = lexer.get_next_token()
+            self.assertEqual(token4.value, 0.005)
+            self.assertEqual(token4.type, TokenType.FLOAT_LITERAL)
+
+            token5 = lexer.get_next_token()
+            self.assertEqual(token5.value, 0.0)
+            self.assertEqual(token5.type, TokenType.FLOAT_LITERAL)
+            
+            self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
+
+    def test_number_leading_zero_raises_exception(self):
+        """Ensures that numbers with leading zeros (e.g., 0123) raises an exception."""
+        with StreamReader.from_string("0123") as reader:
+            lexer = Lexer(reader)
+            with self.assertRaises(ValueError) as context:
+                lexer.get_next_token()
+            self.assertIn("Numbers cannot have leading zeros", str(context.exception))
+
+        with StreamReader.from_string("007") as reader:
+            lexer = Lexer(reader)
+            with self.assertRaises(ValueError) as context:
+                lexer.get_next_token()
+            self.assertIn("Numbers cannot have leading zeros", str(context.exception))
+
+    def test_number_edge_dots(self):
+        """Tests numbers that start or end with a dot, enforcing the digit-first rule."""
+        source_code = ".5 3."
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            
+            token1 = lexer.get_next_token()
+            self.assertEqual(token1.type, TokenType.DOT)
+
+            token2 = lexer.get_next_token()
+            self.assertEqual(token2.type, TokenType.INT_LITERAL)
+            self.assertEqual(token2.value, 5)
+            
+            token3 = lexer.get_next_token()
+            self.assertEqual(token3.type, TokenType.INT_LITERAL)
+            self.assertEqual(token3.value, 3)
+
+            token4 = lexer.get_next_token()
+            self.assertEqual(token4.type, TokenType.DOT)
+
+    def test_number_multiple_dots_are_split(self):
+        """Tests lexer behavior when encountering multiple dots."""
+        with StreamReader.from_string("3.14.15") as reader:
+            lexer = Lexer(reader)
+            
+            token1 = lexer.get_next_token()
+            self.assertEqual(token1.type, TokenType.FLOAT_LITERAL)
+            self.assertEqual(token1.value, 3.14)
+            
+            token2 = lexer.get_next_token()
+            self.assertEqual(token2.type, TokenType.DOT)
+            self.assertEqual(token2.value, ".")
+            
+            token3 = lexer.get_next_token()
+            self.assertEqual(token3.type, TokenType.INT_LITERAL)
+            self.assertEqual(token3.value, 15)
 
     def test_strings_and_escapes(self):
         source_code = r'"hello" "line\nbreak" "esc\"quote"'
@@ -311,18 +453,6 @@ class TestLexer(unittest.TestCase):
             self.assertEqual(token3.type, TokenType.STRING_LITERAL)
             self.assertEqual(token3.value, 'esc"quote') 
 
-    def test_punctuation(self):
-        source_code = "( ) { } , ; ."
-        with StreamReader.from_string(source_code) as reader:
-            lexer = Lexer(reader)
-
-            self.assertEqual(lexer.get_next_token().type, TokenType.LPAREN)    # (
-            self.assertEqual(lexer.get_next_token().type, TokenType.RPAREN)    # )
-            self.assertEqual(lexer.get_next_token().type, TokenType.LBRACE)    # {
-            self.assertEqual(lexer.get_next_token().type, TokenType.RBRACE)    # }
-            self.assertEqual(lexer.get_next_token().type, TokenType.COMMA)     # ,
-            self.assertEqual(lexer.get_next_token().type, TokenType.SEMICOLON) # ;
-            self.assertEqual(lexer.get_next_token().type, TokenType.DOT)       # .
 
 if __name__ == '__main__':
     unittest.main()
