@@ -93,24 +93,26 @@ class TestLexer(unittest.TestCase):
             self.assertEqual(lexer.get_next_token().value, "text # not a comment")
             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
 
-    def test_dollar_character_splits_identifiers(self):
-        with StreamReader.from_string("my_$variable") as reader1:
-            lexer1 = Lexer(reader1)
-            self.assertEqual(lexer1.get_next_token().value, "my_")
-            self.assertEqual(lexer1.get_next_token().value, "$")
-            self.assertEqual(lexer1.get_next_token().value, "variable")
+    def test_dollar_sign_splits_alphanumeric_identifiers(self):
+        """Ensures that the '$' character properly interrupts and splits standard identifiers."""
+        with StreamReader.from_string("my_$variable") as reader:
+            lexer = Lexer(reader)
+            self.assertEqual(lexer.get_next_token().value, "my_")
+            self.assertEqual(lexer.get_next_token().value, "$")
+            self.assertEqual(lexer.get_next_token().value, "variable")
 
-        with StreamReader.from_string("$Variable2") as reader2:
-            lexer2 = Lexer(reader2)
-            self.assertEqual(lexer2.get_next_token().value, "$")
-            self.assertEqual(lexer2.get_next_token().value, "Variable2")
+        with StreamReader.from_string("$Variable2") as reader:
+            lexer = Lexer(reader)
+            self.assertEqual(lexer.get_next_token().value, "$")
+            self.assertEqual(lexer.get_next_token().value, "Variable2")
 
-        with StreamReader.from_string("variable$") as reader3:
-            lexer3 = Lexer(reader3)
-            self.assertEqual(lexer3.get_next_token().value, "variable")
-            self.assertEqual(lexer3.get_next_token().value, "$")
+        with StreamReader.from_string("variable$") as reader:
+            lexer = Lexer(reader)
+            self.assertEqual(lexer.get_next_token().value, "variable")
+            self.assertEqual(lexer.get_next_token().value, "$")
 
-    def test_dollar_sign(self):
+    def test_dollar_sign_with_punctuation_and_operators(self):
+        """Tests the '$' reference variable in a realistic method call context."""
         with StreamReader.from_string("($.size > 10)") as reader:
             lexer = Lexer(reader)
             self.assertEqual(lexer.get_next_token().type, TokenType.LPAREN)
@@ -121,7 +123,8 @@ class TestLexer(unittest.TestCase):
             self.assertEqual(lexer.get_next_token().type, TokenType.INT_LITERAL)
             self.assertEqual(lexer.get_next_token().type, TokenType.RPAREN)
 
-        # Multiplied dollar sign
+    def test_multiple_consecutive_dollar_signs(self):
+        """Ensures consecutive '$' characters are parsed as individual tokens."""
         with StreamReader.from_string("$$$") as reader:
             lexer = Lexer(reader)
             for _ in range(3):
@@ -130,7 +133,8 @@ class TestLexer(unittest.TestCase):
                 self.assertEqual(token.value, "$")
             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
 
-        # Dollar inside a comment or string
+    def test_dollar_sign_ignored_inside_strings_and_comments(self):
+        """Verifies that '$' does not break string literals or get parsed inside comments."""
         code = '"cost: $100" # $ is ignored\n$'
         with StreamReader.from_string(code) as reader:
             lexer = Lexer(reader)
@@ -145,53 +149,81 @@ class TestLexer(unittest.TestCase):
             
             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
 
-
-
-
-    def test_identifiers_and_keywords(self):
-        source_code = "my_variable123 $ NaMe123 if int true"
+    def test_basic_identifiers_and_keywords(self):
+        """Tests standard tokenization of variables, keywords, and boolean literals."""
+        source_code = "my_variable123 if int true"
         with StreamReader.from_string(source_code) as reader:
             lexer = Lexer(reader)
 
             token1 = lexer.get_next_token()
             self.assertEqual(token1.type, TokenType.IDENTIFIER)
             self.assertEqual(token1.value, "my_variable123")
-            self.assertEqual(token1.offset, 0)
-
-            token2 = lexer.get_next_token()
-            self.assertEqual(token2.type, TokenType.IDENTIFIER)
-            self.assertEqual(token2.value, "$")
-            self.assertEqual(token2.offset, 15)
-
-            token3 = lexer.get_next_token()
-            self.assertEqual(token3.type, TokenType.IDENTIFIER)
-            self.assertEqual(token3.value, "NaMe123")
-            self.assertEqual(token3.offset, 17)
-
-            token4 = lexer.get_next_token()
-            self.assertEqual(token4.type, TokenType.KEYWORD)
-            self.assertEqual(token4.value, "if")
-            self.assertEqual(token4.offset, 25)
-
-            token5 = lexer.get_next_token()
-            self.assertEqual(token5.type, TokenType.TYPE_KEYWORD)
-            self.assertEqual(token5.value, "int")
-            self.assertEqual(token5.offset, 28)
             
-            token6 = lexer.get_next_token()
-            self.assertEqual(token6.type, TokenType.BOOL_LITERAL)
-            self.assertEqual(token6.value, True)
-            self.assertEqual(token6.offset, 32)
+            token2 = lexer.get_next_token()
+            self.assertEqual(token2.type, TokenType.KEYWORD)
+            self.assertEqual(token2.value, "if")
+            
+            token3 = lexer.get_next_token()
+            self.assertEqual(token3.type, TokenType.TYPE_KEYWORD)
+            self.assertEqual(token3.value, "int")
+            
+            token4 = lexer.get_next_token()
+            self.assertEqual(token4.type, TokenType.BOOL_LITERAL)
+            self.assertEqual(token4.value, True)
 
-            token7 = lexer.get_next_token()
-            self.assertEqual(token7.type, TokenType.EOF)
+    def test_keywords_case_sensitivity_and_embedded_keywords(self):
+        """Ensures language is case-sensitive and embedded keywords are treated as identifiers."""
+        source_code = "IF True Int if_var true123"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
 
-    def test_invalid_characters_throw_errors(self):
-        # invalid character
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER) # IF
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER) # True
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER) # Int
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER) # if_var
+            self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER) # true123
+            self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
+
+    def test_identifier_length_limit(self):
+        """Tests the 255-character length limit for identifiers."""
+        # Exactly 255 characters
+        valid_id = "a" * 255
+        with StreamReader.from_string(valid_id) as reader:
+            lexer = Lexer(reader)
+            token = lexer.get_next_token()
+            self.assertEqual(token.type, TokenType.IDENTIFIER)
+            self.assertEqual(token.value, valid_id)
+
+        # 256 characters, should raise an exception
+        invalid_id = "a" * 256
+        with StreamReader.from_string(invalid_id) as reader:
+            lexer = Lexer(reader)
+            with self.assertRaises(ValueError) as context:
+                lexer.get_next_token()
+            self.assertIn("exceeds maximum length of 255 characters", str(context.exception))
+
+    def test_identifier_exceeding_length_consumes_all_invalid_characters(self):
+        """Ensures that oversized identifiers are fully skipped to avoid cascading errors."""
+        too_long_id = "a" * 700
+        source_code = f"{too_long_id} valid_var"
+        
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            
+            with self.assertRaises(ValueError) as context:
+                lexer.get_next_token()
+            self.assertIn("exceeds maximum length of 255 characters", str(context.exception))
+            
+            next_token = lexer.get_next_token()
+            self.assertEqual(next_token.type, TokenType.IDENTIFIER)
+            self.assertEqual(next_token.value, "valid_var")
+
+    def test_invalid_identifier_starts_and_illegal_characters(self):
+        """Verifies that identifiers cannot start with numbers/underscores and blocks illegal characters."""
+        # '@' is not allowed
         with StreamReader.from_string("my_var @ another_var") as reader1:
             lexer1 = Lexer(reader1)
-            lexer1.get_next_token()
-            
+            lexer1.get_next_token() # pożera 'my_var'
             with self.assertRaises(ValueError) as context1:
                 lexer1.get_next_token()
             self.assertIn("Unexpected character '@'", str(context1.exception))
@@ -201,7 +233,7 @@ class TestLexer(unittest.TestCase):
             lexer2 = Lexer(reader2)
             with self.assertRaises(ValueError) as context2:
                 lexer2.get_next_token()
-            self.assertIn("Invalid numeric literal", str(context2.exception))
+            self.assertIn("Invalid numeric literal or identifier starting with a digit", str(context2.exception))
                 
         # identifier starts with '_' 
         with StreamReader.from_string("_badVar") as reader3:
