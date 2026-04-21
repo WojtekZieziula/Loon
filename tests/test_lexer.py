@@ -436,22 +436,33 @@ class TestLexer(unittest.TestCase):
             self.assertEqual(token3.type, TokenType.INT_LITERAL)
             self.assertEqual(token3.value, 15)
 
-    def test_strings_and_escapes(self):
-        source_code = r'"hello" "line\nbreak" "esc\"quote"'
+    def test_strings_escapes_and_unknown_escapes(self):
+        """Tests standard escapes and ensures unknown escapes (like \\q) are parsed literally."""
+        
+        source_code = r'"hello" "line\nbreak" "esc\"quote" "unknown \q escape"'
         with StreamReader.from_string(source_code) as reader:
             lexer = Lexer(reader)
 
-            token1 = lexer.get_next_token()
-            self.assertEqual(token1.type, TokenType.STRING_LITERAL)
-            self.assertEqual(token1.value, "hello")
+            self.assertEqual(lexer.get_next_token().value, "hello")
+            self.assertEqual(lexer.get_next_token().value, "line\nbreak") 
+            self.assertEqual(lexer.get_next_token().value, 'esc"quote') 
+            self.assertEqual(lexer.get_next_token().value, r'unknown \q escape') 
+            self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
 
-            token2 = lexer.get_next_token()
-            self.assertEqual(token2.type, TokenType.STRING_LITERAL)
-            self.assertEqual(token2.value, "line\nbreak") 
-
-            token3 = lexer.get_next_token()
-            self.assertEqual(token3.type, TokenType.STRING_LITERAL)
-            self.assertEqual(token3.value, 'esc"quote') 
+    def test_string_unterminated_errors(self):
+        """Tests that unterminated strings (EOF or newline) properly raise exceptions."""
+        
+        with StreamReader.from_string('"multi \n line"') as reader1:
+            lexer1 = Lexer(reader1)
+            with self.assertRaises(ValueError) as context1:
+                lexer1.get_next_token()
+            self.assertIn("Strings cannot span multiple lines", str(context1.exception))
+            
+        with StreamReader.from_string('"never closed') as reader2:
+            lexer2 = Lexer(reader2)
+            with self.assertRaises(ValueError) as context2:
+                lexer2.get_next_token()
+            self.assertIn("Unterminated string at end of file", str(context2.exception))
 
 
 if __name__ == '__main__':
