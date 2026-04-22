@@ -131,55 +131,46 @@ class Lexer:
         self.reader.advance()
         return Token(token_type, char, start_line, start_col)
 
-    def _try_read_number(self, start_line: int, start_col: int, start_offset: int) -> Token:
+    def _try_read_number(self, start_line: int, start_col: int, start_offset: int) -> Token | None:
         """Consumes digits (and optionally a decimal point) to produce an Integer or Float literal token."""
         if not self.reader.current_char.isdecimal():
             return None
-        
+
+        int_part = self._read_integer_part(start_line, start_col, start_offset)
+
+        # float check
+        if self.reader.current_char == '.':
+            if self.reader.peek().isdecimal():
+                self.reader.advance()
+
+                frac_part = self._read_fractional_part(start_line, start_col, start_offset)
+                final_value = int_part + frac_part
+
+                return Token(TokenType.FLOAT_LITERAL, final_value, start_line, start_col, start_offset)
+
+        return Token(TokenType.INT_LITERAL, int_part, start_line, start_col, start_offset)
+    
+    def _read_integer_part(self, start_line: int, start_col: int, start_offset: int) -> int:
+        """Reads the integer part of a number, protecting against leading zeros and overflow."""
         value = 0
 
         if self.reader.current_char == '0':
             self.reader.advance()
             if self.reader.current_char.isdecimal():
                 raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal. Numbers cannot have leading zeros.")
-        else:
-            while self.reader.current_char.isdecimal():
-                digit = ord(self.reader.current_char) - ord('0')
-
-                if value > (self.config.max_int_value - digit) // 10:
-                    raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Integer literal exceeds maximum allowed value.")
-
-                value = value * 10 + digit
-                self.reader.advance()
-
-        return Token(TokenType.INT_LITERAL, value, start_line, start_col, start_offset)
-
-        # # consuming the first batch of digits
-        # value_str = self._consume_digits()
+            return 0
         
-        # if len(value_str) > 1 and value_str.startswith('0'):
-        #     raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal. Numbers cannot have leading zeros.")
-        
-        # # by default we assume our number is integer
-        # token_type = TokenType.INT_LITERAL
+        while self.reader.current_char.isdecimal():
+            digit = ord(self.reader.current_char) - ord('0')
 
-        # if self.reader.current_char == '.':
-        #     peek_char = self.reader.peek()
-        #     if peek_char is not None and peek_char.isdigit():
-        #         self.reader.advance()          # consume the dot
-        #         value_str += "." + self._consume_digits()
-        #         token_type = TokenType.FLOAT_LITERAL
+            if value > (self.config.max_int_value - digit) // 10:
+                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Integer literal exceeds maximum allowed value.")
 
-        # if self._is_id_char(self.reader.current_char):
-        #     while self._is_id_char(self.reader.current_char):
-        #         self.reader.advance()
-                
-        #     raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal or identifier starting with a digit.")
+            value = value * 10 + digit
+            self.reader.advance()
             
-        # parsed_value = float(value_str) if token_type == TokenType.FLOAT_LITERAL else int(value_str)
-        # return Token(token_type, parsed_value, start_line, start_col, start_offset)
+        return value
     
-
     def _read_string(self, start_line: int, start_col: int, start_offset: int) -> Token:
         """Consumes characters inside quotes to produce a string literal token, handling escape sequences."""
         self.reader.advance() # skip the opening quote '"'
