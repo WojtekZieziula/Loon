@@ -1,141 +1,141 @@
-from tokens import Token, TokenType, KEYWORDS, TYPE_KEYWORDS, BOOL_KEYWORDS
+from tokens import Token, TokenType, KEYWORDS, TYPE_KEYWORDS, BOOL_LITERALS, PUNCTUATION, OPERATORS
 from stream_reader import StreamReader
-
-
-PUNCTUATION = {
-    '(': TokenType.LPAREN, ')': TokenType.RPAREN,
-    '{': TokenType.LBRACE, '}': TokenType.RBRACE,
-    ',': TokenType.COMMA,  ';': TokenType.SEMICOLON,
-    '.': TokenType.DOT
-}
-
-OPERATORS = {
-    '+': (TokenType.PLUS, TokenType.PLUS_ASSIGN),
-    '-': (TokenType.MINUS, TokenType.MINUS_ASSIGN),
-    '*': (TokenType.MUL, TokenType.MUL_ASSIGN),
-    '/': (TokenType.DIV, TokenType.DIV_ASSIGN),
-    '=': (TokenType.ASSIGN, TokenType.EQ),
-    '<': (TokenType.LESS, TokenType.LESS_EQ),
-    '>': (TokenType.GREATER, TokenType.GREATER_EQ),
-    '!': (TokenType.NOT, TokenType.NEQ)
-}
+from config import InterpreterConfig
 
 
 class Lexer:
-    def __init__(self, reader: StreamReader) -> None:
+    def __init__(self, reader: StreamReader, config: InterpreterConfig = InterpreterConfig()) -> None:
         self.reader = reader
+        self.config = config
 
     def get_next_token(self) -> Token:
         """Reads the source code character by character and produces the next available Token."""
-        while self.reader.current_char is not None:
+        self._skip_whitespace()
+
+        # FREEZE THE STARTING POSITION FOR THE TOKEN
+        start_offset = self.reader.offset
+        start_line = self.reader.line
+        start_col = self.reader.column
+
+        # comment
+        comment_token = self._try_read_comment(start_line, start_col, start_offset)
+        if comment_token:
+            return comment_token
             
-            # skip whitespace
-            if self.reader.current_char.isspace():
-                self._skip_whitespace()
-                continue
-
-            # skip comments
-            if self.reader.current_char == '#':
-                self._skip_comment()
-                continue
-                
-            # FREEZE THE STARTING POSITION FOR THE TOKEN
-            start_offset = self.reader.offset
-            start_line = self.reader.line
-            start_col = self.reader.column
+        # special '$' identifier
+        dollar_token = self._try_read_dollar_identifier(start_line, start_col, start_offset)
+        if dollar_token:
+            return dollar_token
             
-            # special '$' identifier
-            if self.reader.current_char == '$':
-                self.reader.advance()
-                return Token(TokenType.IDENTIFIER, "$", start_line, start_col, start_offset)
-                
-            # variables and keywords (must start with a letter)
-            if self.reader.current_char.isalpha():
-                return self._read_identifier(start_line, start_col, start_offset)
+        # variables and keywords (must start with a letter)
+        identifier_token = self._try_read_identifier(start_line, start_col, start_offset)
+        if identifier_token:
+            return identifier_token
+        
+        # operators
+        operator_token = self._try_read_operator(start_line, start_col, start_offset)
+        if operator_token:
+            return operator_token
 
-            # operators
-            if self.reader.current_char in OPERATORS:
-                char = self.reader.current_char
-                single_type, double_type = OPERATORS[char]
-                self.reader.advance()
-                
-                if self.reader.current_char == '=':
-                    self.reader.advance()
-                    return Token(double_type, char + "=", start_line, start_col, start_offset)
-                
-                return Token(single_type, char, start_line, start_col, start_offset)
+        # punctuation
+        punctuation_token = self._try_read_punctuation(start_line, start_col, start_offset)
+        if punctuation_token:
+            return punctuation_token
 
-            # punctuation
-            if self.reader.current_char in PUNCTUATION:
-                char = self.reader.current_char
-                token_type = PUNCTUATION[char]
-                self.reader.advance()
-                return Token(token_type, char, start_line, start_col, start_offset)
+        number_token = self._try_read_number(start_line, start_col, start_offset)
+        if number_token:
+            return number_token
 
-            # numbers
-            if self.reader.current_char.isdigit():
-                return self._read_number(start_line, start_col, start_offset)
+        # strings
+        if self.reader.current_char == '"':
+            return self._read_string(start_line, start_col, start_offset)
 
-            # strings
-            if self.reader.current_char == '"':
-                return self._read_string(start_line, start_col, start_offset)
-
-            # error handling
-            char = self.reader.current_char
-            self.reader.advance()
-            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unexpected character '{char}'.")
+        # error handling
+        char = self.reader.current_char
+        self.reader.advance()
+        raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unexpected character '{char}'.")
         
         return Token(TokenType.EOF, None, self.reader.line, self.reader.column, self.reader.offset)
 
     def _skip_whitespace(self) -> None:
         """Consumes all consecutive spaces, tabs, and newlines."""
-        while self.reader.current_char is not None and self.reader.current_char.isspace():
+        while self.reader.current_char.isspace():
             self.reader.advance()
 
-    def _skip_comment(self) -> None:
-        """Consumes everything after the '#' symbol until the end of the line."""
-        while self.reader.current_char is not None and self.reader.current_char != '\n':
-            self.reader.advance()
-
-    def _read_identifier(self, start_line: int, start_col: int, start_offset: int) -> Token:
-        """Consumes a sequence of alphanumeric characters or underscores to form an identifier or keyword."""
-        value = ""
+    def _try_read_comment(self, start_line: int, start_col: int, start_offset: int) -> Token | None:
+        """Attempts to read a comment. Returns a COMMENT Token if successful, or None if the current character is not '#'."""
+        if self.reader.current_char != '#':
+            return None
         
-        while len(value) < 255 and self._is_id_char(self.reader.current_char):
-            value += self.reader.current_char
+        # skip '#' character
+        self.reader.advance()
+        value_chars = []
+
+        while self.reader.current_char != '\n':
+            value_chars.append(self.reader.current_char)
             self.reader.advance()
+            
+        value_str = "".join(value_chars)
+        return Token(TokenType.COMMENT, value_str, start_line, start_col, start_offset)
+
+    def _try_read_dollar_identifier(self, start_line: int, start_col: int, start_offset: int) -> Token | None:
+        """Attempts to read the special reference identifier '$'."""
+        if self.reader.current_char == '$':
+            self.reader.advance()
+            return Token(TokenType.IDENTIFIER, "$", start_line, start_col, start_offset)
+        return None
+
+    def _try_read_identifier(self, start_line: int, start_col: int, start_offset: int) -> Token | None:
+        """Attempts to read an identifier or keyword. Returns None if it doesn't start with a letter."""
+        if not self.reader.current_char.isalpha():
+            return None
         
-        if self._skip_excess_identifier_chars():
-            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Identifier exceeds maximum length of 255 characters.")
-
-        # quick lookup in Sets
-        if value in KEYWORDS:
-            return Token(TokenType.KEYWORD, value, start_line, start_col, start_offset)
-        elif value in TYPE_KEYWORDS:
-            return Token(TokenType.TYPE_KEYWORD, value, start_line, start_col, start_offset)
-        elif value in BOOL_KEYWORDS:
-            python_bool = True if value == "true" else False
-            return Token(TokenType.BOOL_LITERAL, python_bool, start_line, start_col, start_offset)
-        else:
-            return Token(TokenType.IDENTIFIER, value, start_line, start_col, start_offset)
-
-    def _is_id_char(self, char: str | None) -> bool:
-        """Checks if a character is a valid part of an identifier (letter, digit, or underscore)."""
-        return char is not None and (char.isalnum() or char == '_')
-
-    def _skip_excess_identifier_chars(self) -> bool:
-        """
-        Consumes leftover identifier characters after the length limit is reached.
-        Returns True if any excess characters were actually skipped.
-        """
-        excess_found = False
+        value_chars = []
+        
         while self._is_id_char(self.reader.current_char):
-            excess_found = True
+            if len(value_chars) == self.config.max_identifier_length:
+                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Identifier exceeds maximum length of 255 characters.")
+            
+            value_chars.append(self.reader.current_char)
             self.reader.advance()
-        return excess_found
+            
+        value_str = "".join(value_chars)
+        token_type = KEYWORDS.get(value_str) or TYPE_KEYWORDS.get(value_str) or BOOL_LITERALS.get(value_str) or TokenType.IDENTIFIER
 
-    def _read_number(self, start_line: int, start_col: int, start_offset: int) -> Token:
+        return Token(token_type, value_str, start_line, start_col, start_offset)
+
+    def _is_id_char(self, char: str) -> bool:
+        """Checks if a character is a valid part of an identifier (letter, digit, or underscore)."""
+        return char.isalnum() or char == '_'
+
+    def _try_read_operator(self, start_line: int, start_col: int, start_offset: int) -> Token | None:
+        char = self.reader.current_char
+        single_type, double_type = OPERATORS.get(char, (None, None))
+
+        if not single_type:
+            return None
+        
+        self.reader.advance()
+        if double_type and self.reader.current_char == '=':
+            self.reader.advance()
+            return Token(double_type, char + "=", start_line, start_col, start_offset)
+        
+        return Token(single_type, char, start_line, start_col, start_offset)
+
+    def _try_read_punctuation(self, start_line: int, start_col: int, start_offset: int) -> Token | None:
+        char = self.reader.current_char
+        token_type = PUNCTUATION.get(char)
+        if not token_type:
+            return None
+        
+        self.reader.advance()
+        return Token(token_type, char, start_line, start_col)
+
+    def _try_read_number(self, start_line: int, start_col: int, start_offset: int) -> Token:
         """Consumes digits (and optionally a decimal point) to produce an Integer or Float literal token."""
+
+        # budowac wartosc
+
         # consuming the first batch of digits
         value_str = self._consume_digits()
         
