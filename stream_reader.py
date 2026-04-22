@@ -2,18 +2,19 @@ import io
 import os
 
 EMPTY = '\x00'
+STX = '\x02'
 ETX = '\x03'
 
 class StreamReader:
     def __init__(self, stream: io.TextIOBase) -> None:
         """Initializes the stream reader with an open text stream."""
         self.stream = stream
-        self.offset = -1
+        self.offset = 0
         self.line = 1
-        self.column = 0
+        self.column = 1
 
         self._peek_char: str = EMPTY
-        self.current_char: str = EMPTY
+        self.current_char: str = STX
 
         self.advance()
 
@@ -49,8 +50,8 @@ class StreamReader:
             self.line += 1
             self.column = 0
 
-        if self.current_char != ETX:
-            self.offset += 1 # potem bedzie trzeba to zmienic!!!!!!!!!!!!!!!
+        if self.current_char != ETX and self.current_char != STX:
+            # self.offset += len(self.current_char.encode('utf-8'))
             self.column += 1
         
         char = self._read_next_char()
@@ -58,6 +59,7 @@ class StreamReader:
         # '\r' and '\r\n' is treated like '\n'
         if char == '\r':
             if self.peek() == '\n':
+                self.offset += len(self._peek_char.encode('utf-8'))
                 self._read_next_char()
             
             self.current_char = '\n'
