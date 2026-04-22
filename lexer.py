@@ -133,41 +133,52 @@ class Lexer:
 
     def _try_read_number(self, start_line: int, start_col: int, start_offset: int) -> Token:
         """Consumes digits (and optionally a decimal point) to produce an Integer or Float literal token."""
-
-        # budowac wartosc
-
-        # consuming the first batch of digits
-        value_str = self._consume_digits()
+        if not self.reader.current_char.isdecimal():
+            return None
         
-        if len(value_str) > 1 and value_str.startswith('0'):
-            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal. Numbers cannot have leading zeros.")
-        
-        # by default we assume our number is integer
-        token_type = TokenType.INT_LITERAL
+        value = 0
 
-        if self.reader.current_char == '.':
-            peek_char = self.reader.peek()
-            if peek_char is not None and peek_char.isdigit():
-                self.reader.advance()          # consume the dot
-                value_str += "." + self._consume_digits()
-                token_type = TokenType.FLOAT_LITERAL
-
-        if self._is_id_char(self.reader.current_char):
-            while self._is_id_char(self.reader.current_char):
-                self.reader.advance()
-                
-            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal or identifier starting with a digit.")
-            
-        parsed_value = float(value_str) if token_type == TokenType.FLOAT_LITERAL else int(value_str)
-        return Token(token_type, parsed_value, start_line, start_col, start_offset)
-    
-    def _consume_digits(self) -> str:
-        """Consumes consecutive digits and returns them as a single string."""
-        digits = ""
-        while self.reader.current_char is not None and self.reader.current_char.isdigit():
-            digits += self.reader.current_char
+        if self.reader.current_char == '0':
             self.reader.advance()
-        return digits
+            if self.reader.current_char.isdecimal():
+                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal. Numbers cannot have leading zeros.")
+        else:
+            while self.reader.current_char.isdecimal():
+                digit = ord(self.reader.current_char) - ord('0')
+
+                if value > (self.config.max_int_value - digit) // 10:
+                    raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Integer literal exceeds maximum allowed value.")
+
+                value = value * 10 + digit
+                self.reader.advance()
+
+        return Token(TokenType.INT_LITERAL, value, start_line, start_col, start_offset)
+
+        # # consuming the first batch of digits
+        # value_str = self._consume_digits()
+        
+        # if len(value_str) > 1 and value_str.startswith('0'):
+        #     raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal. Numbers cannot have leading zeros.")
+        
+        # # by default we assume our number is integer
+        # token_type = TokenType.INT_LITERAL
+
+        # if self.reader.current_char == '.':
+        #     peek_char = self.reader.peek()
+        #     if peek_char is not None and peek_char.isdigit():
+        #         self.reader.advance()          # consume the dot
+        #         value_str += "." + self._consume_digits()
+        #         token_type = TokenType.FLOAT_LITERAL
+
+        # if self._is_id_char(self.reader.current_char):
+        #     while self._is_id_char(self.reader.current_char):
+        #         self.reader.advance()
+                
+        #     raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal or identifier starting with a digit.")
+            
+        # parsed_value = float(value_str) if token_type == TokenType.FLOAT_LITERAL else int(value_str)
+        # return Token(token_type, parsed_value, start_line, start_col, start_offset)
+    
 
     def _read_string(self, start_line: int, start_col: int, start_offset: int) -> Token:
         """Consumes characters inside quotes to produce a string literal token, handling escape sequences."""
