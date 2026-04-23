@@ -180,14 +180,13 @@ class Lexer:
         
         self.reader.advance() # skip the opening quote '"'
         value_chars = []
-
         escape_map = {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}
 
-        while self.reader.current_char != ETX and self.reader.current_char != '"':
+        while self.reader.current_char not in (ETX, '"'):
+            char = self.reader.current_char
+
             if len(value_chars) >= self.config.max_string_length:
                 raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: String literal exceeds maximum length of {self.config.max_string_length} characters.")
-
-            char = self.reader.current_char
 
             if char == '\n':
                 raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string. Strings cannot span multiple lines.")
@@ -199,10 +198,10 @@ class Lexer:
                 if escaped_char == ETX:
                     raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string at end of file after escape character.")
                 
-                if escaped_char in escape_map:
-                    value_chars.append(escape_map[escaped_char])
-                else:
+                if escaped_char not in escape_map:
                     raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Invalid escape sequence '\\{escaped_char}'.")
+                
+                value_chars.append(escape_map.get(escaped_char))
             else:
                 value_chars.append(char)
                 
@@ -214,7 +213,6 @@ class Lexer:
         self.reader.advance() # skip the closing quote '"'
         
         final_value = "".join(value_chars)
-        
         return Token(TokenType.STRING_LITERAL, final_value, start_line, start_col, start_offset)
 
     def _try_read_eof(self, start_line: int, start_col: int, start_offset: int) -> Token | None:
