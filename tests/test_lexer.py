@@ -70,7 +70,7 @@ class TestLexer(unittest.TestCase):
             self.assert_next_token(lexer, TokenType.ASSIGN, "=", 1, 6, 5)
             self.assert_next_token(lexer, TokenType.INT_LITERAL, 10, 1, 8, 7)
             self.assert_next_token(lexer, TokenType.COMMENT, " end", 1, 11, 10)
-            self.assert_next_token(lexer, TokenType.EOF, "", 1, 15, 14)
+            self.assert_next_token(lexer, TokenType.EOF, "", 1, 16, 15)
 
     def test_empty_and_concatenated_comments(self):
         with StreamReader.from_string("#\n##\n#\nvar3") as reader:
@@ -106,7 +106,7 @@ class TestLexer(unittest.TestCase):
                 lexer.get_next_token()
 
     def test_random_comment(self):
-        content = r' if \r\n "żółć" \\\ \x {} \t '
+        content = r' if \r\n "żółć" \\\ \x {} \t @ ^&()'
         source = '#' + content
 
         with StreamReader.from_string(source) as reader:
@@ -127,60 +127,54 @@ class TestLexer(unittest.TestCase):
             self.assert_next_token(lexer, TokenType.COMMENT, " real comment", 1, 24, 23)
             self.assert_next_token(lexer, TokenType.EOF, "", 1, 38, 37)
 
-    # def test_dollar_sign_splits_alphanumeric_identifiers(self):
-    #     with StreamReader.from_string("my_$variable") as reader:
-    #         lexer = Lexer(reader)
-    #         self.assertEqual(lexer.get_next_token().value, "my_")
-    #         self.assertEqual(lexer.get_next_token().value, "$")
-    #         self.assertEqual(lexer.get_next_token().value, "variable")
+    def test_dollar_sign_splits_alphanumeric_identifiers(self):
+        with StreamReader.from_string("my_$variable") as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "my_", 1, 1, 0)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "$", 1, 4, 3)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "variable", 1, 5, 4)
+            self.assert_next_token(lexer, TokenType.EOF, "", 1, 13, 12)
 
-    #     with StreamReader.from_string("$Variable2") as reader:
-    #         lexer = Lexer(reader)
-    #         self.assertEqual(lexer.get_next_token().value, "$")
-    #         self.assertEqual(lexer.get_next_token().value, "Variable2")
+        with StreamReader.from_string("$Variable2") as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "$", 1, 1, 0)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "Variable2", 1, 2, 1)
+            self.assert_next_token(lexer, TokenType.EOF, "", 1, 11, 10)
 
-    #     with StreamReader.from_string("variable$") as reader:
-    #         lexer = Lexer(reader)
-    #         self.assertEqual(lexer.get_next_token().value, "variable")
-    #         self.assertEqual(lexer.get_next_token().value, "$")
+        with StreamReader.from_string("variable$") as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "variable", 1, 1, 0)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "$", 1, 9, 8)
+            self.assert_next_token(lexer, TokenType.EOF, "", 1, 10, 9)
 
-#     def test_dollar_sign_with_punctuation_and_operators(self):
-#         """Tests the '$' reference variable in a realistic method call context."""
-#         with StreamReader.from_string("($.size > 10)") as reader:
-#             lexer = Lexer(reader)
-#             self.assertEqual(lexer.get_next_token().type, TokenType.LPAREN)
-#             self.assertEqual(lexer.get_next_token().value, "$")
-#             self.assertEqual(lexer.get_next_token().type, TokenType.DOT)
-#             self.assertEqual(lexer.get_next_token().value, "size")
-#             self.assertEqual(lexer.get_next_token().type, TokenType.GREATER)
-#             self.assertEqual(lexer.get_next_token().type, TokenType.INT_LITERAL)
-#             self.assertEqual(lexer.get_next_token().type, TokenType.RPAREN)
+    def test_dollar_sign_with_punctuation_and_operators(self):
+        with StreamReader.from_string("($.size > 10)") as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.LPAREN, "(", 1, 1, 0)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "$", 1, 2, 1)
+            self.assert_next_token(lexer, TokenType.DOT, ".", 1, 3, 2)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "size", 1, 4, 3)
+            self.assert_next_token(lexer, TokenType.GREATER, ">", 1, 9, 8)
+            self.assert_next_token(lexer, TokenType.INT_LITERAL, 10, 1, 11, 10)
+            self.assert_next_token(lexer, TokenType.RPAREN, ")", 1, 13, 12)
+            self.assert_next_token(lexer, TokenType.EOF, "", 1, 14, 13)
 
-#     def test_multiple_consecutive_dollar_signs(self):
-#         """Ensures consecutive '$' characters are parsed as individual tokens."""
-#         with StreamReader.from_string("$$$") as reader:
-#             lexer = Lexer(reader)
-#             for _ in range(3):
-#                 token = lexer.get_next_token()
-#                 self.assertEqual(token.type, TokenType.IDENTIFIER)
-#                 self.assertEqual(token.value, "$")
-#             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
+    def test_multiple_consecutive_dollar_signs(self):
+        with StreamReader.from_string("$$$") as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "$", 1, 1, 0)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "$", 1, 2, 1)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "$", 1, 3, 2)
+            self.assert_next_token(lexer, TokenType.EOF, "", 1, 4, 3)
 
-#     def test_dollar_sign_ignored_inside_strings_and_comments(self):
-#         """Verifies that '$' does not break string literals or get parsed inside comments."""
-#         code = '"cost: $100" # $ is ignored\n$'
-#         with StreamReader.from_string(code) as reader:
-#             lexer = Lexer(reader)
-            
-#             token1 = lexer.get_next_token()
-#             self.assertEqual(token1.type, TokenType.STRING_LITERAL)
-#             self.assertEqual(token1.value, "cost: $100")
-            
-#             token2 = lexer.get_next_token()
-#             self.assertEqual(token2.type, TokenType.IDENTIFIER)
-#             self.assertEqual(token2.value, "$")
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
+    def test_dollar_sign_ignored_inside_strings_and_comments(self):
+        code = '"cost: $100" # $ is ignored\n$'
+        with StreamReader.from_string(code) as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.STRING_LITERAL, "cost: $100", 1, 1, 0)
+            self.assert_next_token(lexer, TokenType.COMMENT, " $ is ignored", 1, 14, 13)
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "$", 2, 1, 28)
+            self.assert_next_token(lexer, TokenType.EOF, "", 2, 2, 29)
 
 #     def test_basic_identifiers_and_keywords(self):
 #         """Tests standard tokenization of variables, keywords, and boolean literals."""

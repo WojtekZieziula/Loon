@@ -110,7 +110,7 @@ class Lexer:
             return None
         
         self.reader.advance()
-        return Token(token_type, char, start_line, start_col)
+        return Token(token_type, char, start_line, start_col, start_offset)
 
     def _try_read_number(self, start_line: int, start_col: int, start_offset: int) -> Token | None:
         """Consumes digits (and optionally a decimal point) to produce an Integer or Float literal token."""
