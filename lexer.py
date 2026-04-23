@@ -51,7 +51,7 @@ class Lexer:
 
         while self.reader.current_char != '\n' and self.reader.current_char != ETX:
             if len(value_chars) == self.config.max_comment_length:
-                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Comment exceeds maximum length of {self.config.max_comment_length} characters.")
+                raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Comment exceeds maximum length of {self.config.max_comment_length} characters.")
             
             value_chars.append(self.reader.current_char)
             self.reader.advance()
