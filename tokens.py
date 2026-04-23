@@ -102,6 +102,12 @@ BOOL_LITERALS = {
 }
 
 
+BOOL_VALUES = {
+    "true": True,
+    "false": False
+}
+
+
 TYPE_KEYWORDS = {
     "int": TokenType.INT,
     "float": TokenType.FLOAT,
