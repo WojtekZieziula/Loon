@@ -1,4 +1,4 @@
-from tokens import Token, TokenType, KEYWORDS, TYPE_KEYWORDS, BOOL_LITERALS, PUNCTUATION, OPERATORS
+from tokens import Token, TokenType, KEYWORDS, TYPE_KEYWORDS, BOOL_LITERALS, BOOL_VALUES, PUNCTUATION, OPERATORS
 from stream_reader import StreamReader, ETX
 from config import InterpreterConfig
 
@@ -75,15 +75,16 @@ class Lexer:
         
         while self._is_id_char(self.reader.current_char):
             if len(value_chars) == self.config.max_identifier_length:
-                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Identifier exceeds maximum length of 255 characters.")
+                raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Identifier exceeds maximum length of {self.config.max_identifier_length} characters.")
             
             value_chars.append(self.reader.current_char)
             self.reader.advance()
             
         value_str = "".join(value_chars)
         token_type = KEYWORDS.get(value_str) or TYPE_KEYWORDS.get(value_str) or BOOL_LITERALS.get(value_str) or TokenType.IDENTIFIER
+        value = BOOL_VALUES.get(value_str, value_str)
 
-        return Token(token_type, value_str, start_line, start_col, start_offset)
+        return Token(token_type, value, start_line, start_col, start_offset)
 
     def _is_id_char(self, char: str) -> bool:
         """Checks if a character is a valid part of an identifier (letter, digit, or underscore)."""
