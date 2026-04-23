@@ -118,21 +118,21 @@ class Lexer:
         if not self.reader.current_char.isdecimal():
             return None
 
-        int_part, int_digits_used = self._read_integer_part(start_line, start_col, start_offset)
+        int_part, int_digits_used = self._read_integer_part()
 
         # float check
         if self.reader.current_char == '.':
             if self.reader.peek().isdecimal():
                 self.reader.advance()
 
-                frac_part = self._read_fractional_part(start_line, start_col, start_offset, int_digits_used)
+                frac_part = self._read_fractional_part(int_digits_used)
                 final_value = int_part + frac_part
 
                 return Token(TokenType.FLOAT_LITERAL, final_value, start_line, start_col, start_offset)
 
         return Token(TokenType.INT_LITERAL, int_part, start_line, start_col, start_offset)
     
-    def _read_integer_part(self, start_line: int, start_col: int, start_offset: int) -> tuple[int, int]:
+    def _read_integer_part(self) -> tuple[int, int]:
         """Reads the integer part, returning a tuple: (value, number_of_significant_digits_used)."""
         value = 0
         digits_used = 0
@@ -140,13 +140,13 @@ class Lexer:
         if self.reader.current_char == '0':
             self.reader.advance()
             if self.reader.current_char.isdecimal():
-                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Invalid numeric literal. Numbers cannot have leading zeros.")
+                raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Invalid numeric literal. Numbers cannot have leading zeros.")
         else:
             while self.reader.current_char.isdecimal():
                 digit = ord(self.reader.current_char) - ord('0')
 
                 if value > (self.config.max_int_value - digit) // 10:
-                    raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Integer literal exceeds maximum allowed value.")
+                    raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Integer literal exceeds maximum allowed value.")
 
                 value = value * 10 + digit
                 digits_used += 1
@@ -154,21 +154,18 @@ class Lexer:
             
         return value, digits_used
     
-    def _read_fractional_part(self, start_line: int, start_col: int, start_offset: int, int_digits_used: int) -> float:
+    def _read_fractional_part(self, int_digits_used: int) -> float:
         """Reads the fractional part of a number, respecting the total significant digits limit."""
         frac_part = 0
         frac_count = 0
         
         remaining_digits = self.config.max_significant_digits - int_digits_used
 
-        if remaining_digits <= 0:
-            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Floating point literal exceeds maximum precision of {self.config.max_significant_digits} significant digits.")
-
         while self.reader.current_char.isdecimal():
-            digit = ord(self.reader.current_char) - ord('0')
-            
             if frac_count >= remaining_digits:
-                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Floating point literal exceeds maximum precision of {self.config.max_significant_digits} significant digits.")
+                raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Floating point literal exceeds maximum precision of {self.config.max_significant_digits} significant digits.")
+            
+            digit = ord(self.reader.current_char) - ord('0')
                 
             frac_part = frac_part * 10 + digit
             frac_count += 1
