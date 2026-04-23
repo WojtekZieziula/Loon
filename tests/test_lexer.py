@@ -264,201 +264,167 @@ class TestLexer(unittest.TestCase):
             self.assert_next_token(lexer, TokenType.IF, "if")
             self.assert_next_token(lexer, TokenType.EOF, "")
 
+    def test_all_operators(self):
+        source_code = "= == + += - -= * *= / /= < <= > >= ! !="
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.ASSIGN, "=")
+            self.assert_next_token(lexer, TokenType.EQ, "==")
+            self.assert_next_token(lexer, TokenType.PLUS, "+")
+            self.assert_next_token(lexer, TokenType.PLUS_ASSIGN, "+=")
+            self.assert_next_token(lexer, TokenType.MINUS, "-")
+            self.assert_next_token(lexer, TokenType.MINUS_ASSIGN, "-=")
+            self.assert_next_token(lexer, TokenType.MUL, "*")
+            self.assert_next_token(lexer, TokenType.MUL_ASSIGN, "*=")
+            self.assert_next_token(lexer, TokenType.DIV, "/")
+            self.assert_next_token(lexer, TokenType.DIV_ASSIGN, "/=")
+            self.assert_next_token(lexer, TokenType.LESS, "<")
+            self.assert_next_token(lexer, TokenType.LESS_EQ, "<=")
+            self.assert_next_token(lexer, TokenType.GREATER, ">")
+            self.assert_next_token(lexer, TokenType.GREATER_EQ, ">=")
+            self.assert_next_token(lexer, TokenType.NOT, "!")
+            self.assert_next_token(lexer, TokenType.NEQ, "!=")
+            self.assert_next_token(lexer, TokenType.EOF, "")
+
+    def test_operators_maximal_munch(self):
+        source_code = "=> =< +== !=== >=> ++--"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.ASSIGN, "=")
+            self.assert_next_token(lexer, TokenType.GREATER, ">")
+            self.assert_next_token(lexer, TokenType.ASSIGN, "=")
+            self.assert_next_token(lexer, TokenType.LESS, "<")
+            self.assert_next_token(lexer, TokenType.PLUS_ASSIGN, "+=")
+            self.assert_next_token(lexer, TokenType.ASSIGN, "=")
+            self.assert_next_token(lexer, TokenType.NEQ, "!=")
+            self.assert_next_token(lexer, TokenType.EQ, "==")
+            self.assert_next_token(lexer, TokenType.GREATER_EQ, ">=")
+            self.assert_next_token(lexer, TokenType.GREATER, ">")
+            self.assert_next_token(lexer, TokenType.PLUS, "+")
+            self.assert_next_token(lexer, TokenType.PLUS, "+")
+            self.assert_next_token(lexer, TokenType.MINUS, "-")
+            self.assert_next_token(lexer, TokenType.MINUS, "-")
+            self.assert_next_token(lexer, TokenType.EOF, "")
+
+    def test_operators_no_spaces(self):
+        source_code = "if(x>=-10.5){y+=1;}"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.IF, "if")
+            self.assert_next_token(lexer, TokenType.LPAREN, "(")
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "x")
+            self.assert_next_token(lexer, TokenType.GREATER_EQ, ">=")
+            self.assert_next_token(lexer, TokenType.MINUS, "-")
+            self.assert_next_token(lexer, TokenType.FLOAT_LITERAL, 10.5)
+            self.assert_next_token(lexer, TokenType.RPAREN, ")")
+            self.assert_next_token(lexer, TokenType.LBRACE, "{")
+            self.assert_next_token(lexer, TokenType.IDENTIFIER, "y")
+            self.assert_next_token(lexer, TokenType.PLUS_ASSIGN, "+=")
+            self.assert_next_token(lexer, TokenType.INT_LITERAL, 1)
+            self.assert_next_token(lexer, TokenType.SEMICOLON, ";")
+            self.assert_next_token(lexer, TokenType.RBRACE, "}")
+            self.assert_next_token(lexer, TokenType.EOF, "")
+
+    def test_punctuation_tokens_isolated(self):
+        source_code = "( ) { } , ; ."
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.LPAREN, "(")
+            self.assert_next_token(lexer, TokenType.RPAREN, ")")
+            self.assert_next_token(lexer, TokenType.LBRACE, "{")
+            self.assert_next_token(lexer, TokenType.RBRACE, "}")
+            self.assert_next_token(lexer, TokenType.COMMA, ",")
+            self.assert_next_token(lexer, TokenType.SEMICOLON, ";")
+            self.assert_next_token(lexer, TokenType.DOT, ".")
+            self.assert_next_token(lexer, TokenType.EOF, "")
+
+    def test_standard_numbers(self):
+        """Tests standard integer and float tokenization, including valid zero handling."""
+        source_code = "0 123 3.14 0.005 0.0"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+
+            self.assert_next_token(lexer, TokenType.INT_LITERAL, 0)
+            self.assert_next_token(lexer, TokenType.INT_LITERAL, 123)
+            self.assert_next_token(lexer, TokenType.FLOAT_LITERAL, 3.14)
+            self.assert_next_token(lexer, TokenType.FLOAT_LITERAL, 0.005)
+            self.assert_next_token(lexer, TokenType.FLOAT_LITERAL, 0.0)
+            self.assert_next_token(lexer, TokenType.EOF)
+
+    def test_number_edge_dots_and_multiple_dots(self):
+        source_code = ".5 3. 3.14.15"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            
+            self.assert_next_token(lexer, TokenType.DOT, ".")
+            self.assert_next_token(lexer, TokenType.INT_LITERAL, 5)
+            
+            self.assert_next_token(lexer, TokenType.INT_LITERAL, 3)
+            self.assert_next_token(lexer, TokenType.DOT, ".")
+            
+            self.assert_next_token(lexer, TokenType.FLOAT_LITERAL, 3.14)
+            self.assert_next_token(lexer, TokenType.DOT, ".")
+            self.assert_next_token(lexer, TokenType.INT_LITERAL, 15)
+            
+            self.assert_next_token(lexer, TokenType.EOF)
+
+    def test_leading_zero_raises_exception(self):
+        source_code = "000123"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            expected_error_regex = r"\[Lexical Error\] Line 1, Column 2: Invalid numeric literal\. Numbers cannot have leading zeros"
+            with self.assertRaisesRegex(ValueError, expected_error_regex):
+                lexer.get_next_token()
+
+    def test_number_multiple_dots_are_split(self):
+        source_code = "3.14.15"
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.FLOAT_LITERAL, 3.14)
+            self.assert_next_token(lexer, TokenType.DOT, ".")
+            self.assert_next_token(lexer, TokenType.INT_LITERAL, 15)
+            self.assert_next_token(lexer, TokenType.EOF, "")
+
+    def test_integer_max_value_limit(self):
+        temp_lexer = Lexer(StreamReader.from_string(""))
+        max_int = temp_lexer.config.max_int_value
         
-
-#     def test_valid_operators(self):
-#         """Tests that all valid operators defined in the language are tokenized correctly."""
-#         source_code = "= == + += - -= * *= / /= < <= > >= ! !="
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
-
-#             self.assertEqual(lexer.get_next_token().type, TokenType.ASSIGN)       # =
-#             self.assertEqual(lexer.get_next_token().type, TokenType.EQ)           # ==
+        valid_int_str = str(max_int)
+        with StreamReader.from_string(valid_int_str) as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.INT_LITERAL, max_int)
             
-#             self.assertEqual(lexer.get_next_token().type, TokenType.PLUS)         # +
-#             self.assertEqual(lexer.get_next_token().type, TokenType.PLUS_ASSIGN)  # +=
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.MINUS)        # -
-#             self.assertEqual(lexer.get_next_token().type, TokenType.MINUS_ASSIGN) # -=
-
-#             self.assertEqual(lexer.get_next_token().type, TokenType.MUL)          # *
-#             self.assertEqual(lexer.get_next_token().type, TokenType.MUL_ASSIGN)   # *=
-
-#             self.assertEqual(lexer.get_next_token().type, TokenType.DIV)          # /
-#             self.assertEqual(lexer.get_next_token().type, TokenType.DIV_ASSIGN)   # /=
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.LESS)         # <
-#             self.assertEqual(lexer.get_next_token().type, TokenType.LESS_EQ)      # <=
-
-#             self.assertEqual(lexer.get_next_token().type, TokenType.GREATER)      # >
-#             self.assertEqual(lexer.get_next_token().type, TokenType.GREATER_EQ)   # >=
-
-#             self.assertEqual(lexer.get_next_token().type, TokenType.NOT)          # !
-#             self.assertEqual(lexer.get_next_token().type, TokenType.NEQ)          # !=
-
-#             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
-
-#     def test_invalid_operator_combinations_are_split(self):
-#         """Ensures fake compound operators are split into individual tokens."""
-#         source_code = "=> =<"
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.ASSIGN)       # =
-#             self.assertEqual(lexer.get_next_token().type, TokenType.GREATER)      # >
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.ASSIGN)       # =
-#             self.assertEqual(lexer.get_next_token().type, TokenType.LESS)         # <
-
-#             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
-
-#     def test_operators_maximal_munch(self):
-#         """Tests ambiguous operator sequences glued together without spaces."""
+        invalid_int_str = str(max_int + 1)
+        overflow_column = len(invalid_int_str)
         
-#         source_code = "+== !=== >=> ++"
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.PLUS_ASSIGN)
-#             self.assertEqual(lexer.get_next_token().type, TokenType.ASSIGN)
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.NEQ)
-#             self.assertEqual(lexer.get_next_token().type, TokenType.EQ)
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.GREATER_EQ)
-#             self.assertEqual(lexer.get_next_token().type, TokenType.GREATER)
+        with StreamReader.from_string(invalid_int_str) as reader:
+            lexer = Lexer(reader)
+            expected_error_regex = rf"\[Lexical Error\] Line 1, Column {overflow_column}: Integer literal exceeds maximum allowed value"
+            with self.assertRaisesRegex(ValueError, expected_error_regex):
+                lexer.get_next_token()
 
-#             self.assertEqual(lexer.get_next_token().type, TokenType.PLUS)
-#             self.assertEqual(lexer.get_next_token().type, TokenType.PLUS)
-
-#     def test_operators_no_spaces(self):
-#         """Tests operators glued directly to variables, numbers, and punctuation."""
+    def test_float_significant_digits_limit(self):
+        temp_lexer = Lexer(StreamReader.from_string(""))
+        max_digits = temp_lexer.config.max_significant_digits
         
-#         source_code = "if(x>=-10.5){y+=1;}"
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.KEYWORD)       # if
-#             self.assertEqual(lexer.get_next_token().type, TokenType.LPAREN)        # (
-#             self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # x
-#             self.assertEqual(lexer.get_next_token().type, TokenType.GREATER_EQ)    # >=
-#             self.assertEqual(lexer.get_next_token().type, TokenType.MINUS)         # -
-#             self.assertEqual(lexer.get_next_token().value, 10.5)                   # 10.5
-#             self.assertEqual(lexer.get_next_token().type, TokenType.RPAREN)        # )
-#             self.assertEqual(lexer.get_next_token().type, TokenType.LBRACE)        # {
-#             self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # y
-#             self.assertEqual(lexer.get_next_token().type, TokenType.PLUS_ASSIGN)   # +=
-#             self.assertEqual(lexer.get_next_token().value, 1)                      # 1
-#             self.assertEqual(lexer.get_next_token().type, TokenType.SEMICOLON)     # ;
-#             self.assertEqual(lexer.get_next_token().type, TokenType.RBRACE)        # }
+        int_part = "1"
+        frac_part_valid = "4" * (max_digits - len(int_part))
+        valid_float_str = f"{int_part}.{frac_part_valid}"
+        
+        with StreamReader.from_string(valid_float_str) as reader:
+            lexer = Lexer(reader)
+            token = lexer.get_next_token()
+            self.assertEqual(token.type, TokenType.FLOAT_LITERAL)
+            self.assertAlmostEqual(token.value, float(valid_float_str), places=15)
 
-#     def test_punctuation_tokens_isolated(self):
-#         """Tests that all basic punctuation symbols are recognized in isolation."""
-#         source_code = "( ) { } , ; ."
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
-
-#             self.assertEqual(lexer.get_next_token().type, TokenType.LPAREN)    # (
-#             self.assertEqual(lexer.get_next_token().type, TokenType.RPAREN)    # )
-#             self.assertEqual(lexer.get_next_token().type, TokenType.LBRACE)    # {
-#             self.assertEqual(lexer.get_next_token().type, TokenType.RBRACE)    # }
-#             self.assertEqual(lexer.get_next_token().type, TokenType.COMMA)     # ,
-#             self.assertEqual(lexer.get_next_token().type, TokenType.SEMICOLON) # ;
-#             self.assertEqual(lexer.get_next_token().type, TokenType.DOT)       # .
-#             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
-
-#     def test_method_chaining_punctuation(self):
-#         """Tests dense punctuation in method chaining contexts, extremely common in Loon."""
-#         source_code = "$.files.each();"
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
-#             self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # $
-#             self.assertEqual(lexer.get_next_token().type, TokenType.DOT)           # .
-#             self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # files
-#             self.assertEqual(lexer.get_next_token().type, TokenType.DOT)           # .
-#             self.assertEqual(lexer.get_next_token().type, TokenType.IDENTIFIER)    # each
-#             self.assertEqual(lexer.get_next_token().type, TokenType.LPAREN)        # (
-#             self.assertEqual(lexer.get_next_token().type, TokenType.RPAREN)        # )
-#             self.assertEqual(lexer.get_next_token().type, TokenType.SEMICOLON)     # ;
-
-#     def test_standard_numbers(self):
-#         """Tests standard integer and float tokenization, including valid zero handling."""
-#         source_code = "0 123 3.14 0.005 0.0"
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
-
-#             token1 = lexer.get_next_token()
-#             self.assertEqual(token1.value, 0)
-#             self.assertEqual(token1.type, TokenType.INT_LITERAL)
-
-#             token2 = lexer.get_next_token()
-#             self.assertEqual(token2.value, 123)
-#             self.assertEqual(token2.type, TokenType.INT_LITERAL)
-
-#             token3 = lexer.get_next_token()
-#             self.assertEqual(token3.value, 3.14)
-#             self.assertEqual(token3.type, TokenType.FLOAT_LITERAL)
-
-#             token4 = lexer.get_next_token()
-#             self.assertEqual(token4.value, 0.005)
-#             self.assertEqual(token4.type, TokenType.FLOAT_LITERAL)
-
-#             token5 = lexer.get_next_token()
-#             self.assertEqual(token5.value, 0.0)
-#             self.assertEqual(token5.type, TokenType.FLOAT_LITERAL)
-            
-#             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
-
-#     def test_number_leading_zero_raises_exception(self):
-#         """Ensures that numbers with leading zeros (e.g., 0123) raises an exception."""
-#         with StreamReader.from_string("0123") as reader:
-#             lexer = Lexer(reader)
-#             with self.assertRaises(ValueError) as context:
-#                 lexer.get_next_token()
-#             self.assertIn("Numbers cannot have leading zeros", str(context.exception))
-
-#         with StreamReader.from_string("007") as reader:
-#             lexer = Lexer(reader)
-#             with self.assertRaises(ValueError) as context:
-#                 lexer.get_next_token()
-#             self.assertIn("Numbers cannot have leading zeros", str(context.exception))
-
-#     def test_number_edge_dots(self):
-#         """Tests numbers that start or end with a dot, enforcing the digit-first rule."""
-#         source_code = ".5 3."
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
-            
-#             token1 = lexer.get_next_token()
-#             self.assertEqual(token1.type, TokenType.DOT)
-
-#             token2 = lexer.get_next_token()
-#             self.assertEqual(token2.type, TokenType.INT_LITERAL)
-#             self.assertEqual(token2.value, 5)
-            
-#             token3 = lexer.get_next_token()
-#             self.assertEqual(token3.type, TokenType.INT_LITERAL)
-#             self.assertEqual(token3.value, 3)
-
-#             token4 = lexer.get_next_token()
-#             self.assertEqual(token4.type, TokenType.DOT)
-
-#     def test_number_multiple_dots_are_split(self):
-#         """Tests lexer behavior when encountering multiple dots."""
-#         with StreamReader.from_string("3.14.15") as reader:
-#             lexer = Lexer(reader)
-            
-#             token1 = lexer.get_next_token()
-#             self.assertEqual(token1.type, TokenType.FLOAT_LITERAL)
-#             self.assertEqual(token1.value, 3.14)
-            
-#             token2 = lexer.get_next_token()
-#             self.assertEqual(token2.type, TokenType.DOT)
-#             self.assertEqual(token2.value, ".")
-            
-#             token3 = lexer.get_next_token()
-#             self.assertEqual(token3.type, TokenType.INT_LITERAL)
-#             self.assertEqual(token3.value, 15)
+        invalid_float_str = valid_float_str + "3"
+        overflow_column = len(invalid_float_str)
+        
+        with StreamReader.from_string(invalid_float_str) as reader:
+            lexer = Lexer(reader)
+            expected_error_regex = rf"\[Lexical Error\] Line 1, Column {overflow_column}: Floating point literal exceeds maximum precision"
+            with self.assertRaisesRegex(ValueError, expected_error_regex):
+                lexer.get_next_token()
 
 #     def test_strings_escapes_and_unknown_escapes(self):
 #         """Tests standard escapes and ensures unknown escapes (like \\q) are parsed literally."""
@@ -503,5 +469,5 @@ class TestLexer(unittest.TestCase):
 #             self.assertEqual(token2.value, "123\n123")
 #             self.assertEqual(len(token2.value), 7)
 
-# if __name__ == '__main__':
-#     unittest.main()
+if __name__ == '__main__':
+    unittest.main()
