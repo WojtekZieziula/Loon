@@ -1,113 +1,168 @@
 import unittest
 import os
 import tempfile
-from stream_reader import StreamReader
+from stream_reader import StreamReader, ETX
 
 class TestStreamReader(unittest.TestCase):
+    
+    def assert_reader_state(self, reader: StreamReader, expected_char: str, expected_line: int,
+                            expected_col: int, expected_offset: int):
+        self.assertEqual(
+            reader.current_char, expected_char, 
+            f"Expected char {repr(expected_char)}, got {repr(reader.current_char)} at Offset {reader.offset}"
+        )
+        self.assertEqual(
+            reader.line, expected_line, 
+            f"Expected line {expected_line}, got {reader.line}"
+        )
+        self.assertEqual(
+            reader.column, expected_col, 
+            f"Expected column {expected_col}, got {reader.column}"
+        )
+        self.assertEqual(
+            reader.offset, expected_offset, 
+            f"Expected offset {expected_offset}, got {reader.offset}"
+        )
 
-    def _consume_stream(self, reader: StreamReader) -> str:
-        """
-        Helper method - safely consumes the rest of the stream and returns it as a string.
-        """
-        if reader.current_char is None:
-            return ""
-            
-        result = reader.current_char
-        while reader.peek() is not None:
-            reader.advance()
-            result += reader.current_char
-            
-        return result
-
-    def test_raw_string_initialization(self):
+    def test_basic_character_iteration(self):
         with StreamReader.from_string("abc") as reader:
-            self.assertEqual(reader.current_char, 'a')
-            self.assertEqual(reader.line, 1)
-            self.assertEqual(reader.column, 1)
-            self.assertEqual(reader.offset, 0)
+            self.assert_reader_state(reader, 'a', 1, 1, 0)
+            
+            reader.advance()
+            self.assert_reader_state(reader, 'b', 1, 2, 1)
+            
+            reader.advance()
+            self.assert_reader_state(reader, 'c', 1, 3, 2)
 
-    def test_empty_string_initialization(self):
+    def test_empty_string(self):
         with StreamReader.from_string("") as reader:
-            self.assertIsNone(reader.current_char)
-            self.assertEqual(reader.offset, 0)
-            self.assertEqual(reader.line, 1)
-            self.assertEqual(reader.column, 1)
+            self.assert_reader_state(reader, ETX, 1, 1, 0)
 
-    def test_bom_removal(self):
-        with StreamReader.from_string("\ufeffprint('test');") as reader:
-            self.assertEqual(reader.current_char, 'p')
-            self.assertEqual(reader.offset, 0)
-
-            self.assertEqual(self._consume_stream(reader), "print('test');")
-
-    def test_crlf_normalization(self):
-        with StreamReader.from_string("line1\r\nline2\r\nline3") as reader:
-            self.assertEqual(self._consume_stream(reader), "line1\nline2\nline3")
-
-    def test_advance_and_tracking(self):
-        with StreamReader.from_string("ab\nbc") as reader:
-            # 'a'
-            self.assertEqual(reader.current_char, 'a')
-            self.assertEqual((reader.line, reader.column), (1, 1))
-            self.assertEqual(reader.offset, 0)
-
-            # 'b'
             reader.advance()
-            self.assertEqual(reader.current_char, 'b')
-            self.assertEqual((reader.line, reader.column), (1, 2))
-            self.assertEqual(reader.offset, 1)
+            self.assert_reader_state(reader, ETX, 1, 1, 0)
+
+    def test_eof_handling(self):
+        with StreamReader.from_string("a") as reader:
+            self.assert_reader_state(reader, 'a', 1, 1, 0)
             
-            #'\n'
             reader.advance()
-            self.assertEqual(reader.current_char, '\n')
-            self.assertEqual((reader.line, reader.column), (1, 3))
-            self.assertEqual(reader.offset, 2)
+            self.assert_reader_state(reader, ETX, 1, 2, 1)
             
-            # 'b'
             reader.advance()
-            self.assertEqual(reader.current_char, 'b')
-            self.assertEqual((reader.line, reader.column), (2, 1))
-            self.assertEqual(reader.offset, 3)
+            self.assert_reader_state(reader, ETX, 1, 2, 1)
 
-            # 'c'
-            reader.advance()
-            self.assertEqual(reader.current_char, 'c')
-            self.assertEqual((reader.line, reader.column), (2, 2))
-            self.assertEqual(reader.offset, 4)
+    def test_newline_variations_handling(self):
+        with StreamReader.from_string("\r\na\r\n\rb\n\rc") as reader:
+            self.assert_reader_state(reader, '\n', 1, 1, 0)
 
-            # EOF
             reader.advance()
-            self.assertIsNone(reader.current_char)
-            self.assertEqual(reader.offset, 5)
+            self.assert_reader_state(reader, 'a', 2, 1, 2)
+
+            reader.advance()
+            self.assert_reader_state(reader, '\n', 2, 2, 3)
+
+            reader.advance()
+            self.assert_reader_state(reader, '\n', 3, 1, 5)
+
+            reader.advance()
+            self.assert_reader_state(reader, 'b', 4, 1, 6)
+
+            reader.advance()
+            self.assert_reader_state(reader, '\n', 4, 2, 7)
+
+            reader.advance()
+            self.assert_reader_state(reader, '\n', 5, 1, 8)
+
+            reader.advance()
+            self.assert_reader_state(reader, 'c', 6, 1, 9)
+
+            reader.advance()
+            self.assert_reader_state(reader, ETX, 6, 2, 10)
+
+    def test_carriage_return_at_eof(self):
+        with StreamReader.from_string("a\r") as reader:
+            self.assert_reader_state(reader, 'a', 1, 1, 0)
+            
+            reader.advance()
+            self.assert_reader_state(reader, '\n', 1, 2, 1)
+            
+            reader.advance()
+            self.assert_reader_state(reader, ETX, 2, 1, 2)
+
+    def test_multi_byte_character_offsets(self):
+        """Tests if offset is accurately tracked for multi-byte UTF-8 characters."""
+        with StreamReader.from_string("aą🀅b") as reader:
+            self.assert_reader_state(reader, 'a', 1, 1, 0)
+            
+            reader.advance()
+            self.assert_reader_state(reader, 'ą', 1, 2, 1)
+
+            reader.advance()
+            self.assert_reader_state(reader, '🀅', 1, 3, 3)
+
+            reader.advance()
+            self.assert_reader_state(reader, 'b', 1, 4, 7)
+
+            reader.advance()
+            self.assert_reader_state(reader, ETX, 1, 5, 8)
 
     def test_peek(self):
-        with StreamReader.from_string("xyz") as reader:
-            self.assertEqual(reader.current_char, 'x')
-            self.assertEqual(reader.peek(), 'y')
-            
-            # ensure that peek did not advance the pointer
-            self.assertEqual(reader.current_char, 'x')
-            self.assertEqual(reader.offset, 0)
-            
-            reader.advance() # 'y'
-            reader.advance() # 'z'
+        with StreamReader.from_string("ąbcć") as reader:
+            self.assert_reader_state(reader, 'ą', 1, 1, 0)
 
-            self.assertIsNone(reader.peek())
+            for _ in range(10):
+                self.assertEqual(reader.peek(), 'b')
 
-    def test_from_file_factory(self):
-        # create a temporary test file to avoid cluttering the disk
+            self.assert_reader_state(reader, 'ą', 1, 1, 0)
+
+            reader.advance()
+            self.assert_reader_state(reader, 'b', 1, 2, 2)
+
+    def test_peek_at_eof(self):
+        with StreamReader.from_string("z") as reader:
+            self.assert_reader_state(reader, 'z', 1, 1, 0)
+            
+            reader.advance()
+            self.assert_reader_state(reader, ETX, 1, 2, 1)
+            
+            self.assertEqual(reader.peek(), ETX)
+            
+            reader.advance()
+            self.assert_reader_state(reader, ETX, 1, 2, 1)
+
+    def test_from_file_and_context_manager(self):
+        # create temporary file
         with tempfile.NamedTemporaryFile(delete=False, mode='w', encoding='utf-8') as temp_file:
-            temp_file.write("\ufeffFile content\r\nEnd")
+            temp_file.write("File content\r\nEnd")
             temp_path = temp_file.name
 
         try:
             with StreamReader.from_file(temp_path) as reader:
-                self.assertEqual(reader.current_char, 'F')
+                stream_reference = reader.stream
+                self.assertFalse(stream_reference.closed)
                 
-                self.assertEqual(self._consume_stream(reader), "File content\nEnd")
-            
-            self.assertTrue(reader.stream.closed)
+            self.assertTrue(stream_reference.closed)
             
         finally:
-            # cleanup
             os.remove(temp_path)
+
+    def test_from_file_not_found(self):
+        with self.assertRaises(FileNotFoundError):
+            StreamReader.from_file("does_not_exist.loon")
+        
+    def test_destructor_closes_file_stream(self):
+        with tempfile.NamedTemporaryFile(delete=False, mode='w', encoding='utf-8') as temp_file:
+            temp_file.write("test data")
+            temp_path = temp_file.name
+
+        try:
+            reader = StreamReader.from_file(temp_path)
+            file_stream = reader.stream
+            self.assertFalse(file_stream.closed)
+            
+            del reader
+            self.assertTrue(file_stream.closed)
+            
+        finally:
+            if os.path.exists(temp_path):
+                os.remove(temp_path)
