@@ -426,48 +426,67 @@ class TestLexer(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, expected_error_regex):
                 lexer.get_next_token()
 
-#     def test_strings_escapes_and_unknown_escapes(self):
-#         """Tests standard escapes and ensures unknown escapes (like \\q) are parsed literally."""
+    def test_strings_valid_escapes(self):
+        source_code = r'"" "abc" "a\nb\tc\"d\\e"'
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            expected_escaped_string = "a\nb\tc\"d\\e"
+            self.assert_next_token(lexer, TokenType.STRING_LITERAL, "")
+            self.assert_next_token(lexer, TokenType.STRING_LITERAL, "abc")
+            self.assert_next_token(lexer, TokenType.STRING_LITERAL, expected_escaped_string)
+            self.assert_next_token(lexer, TokenType.EOF, "")
+
+    def test_string_invalid_escape_sequence(self):
+        source_code = r'"hello \q world"'
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            expected_error_regex = r"\[Lexical Error\] Line 1, Column 9: Invalid escape sequence '\\q'"
+            with self.assertRaisesRegex(ValueError, expected_error_regex):
+                lexer.get_next_token()
+
+    def test_string_unterminated_by_newline(self):
+        source_code = '"first line\nsecond line"'
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            expected_error_regex = r"\[Lexical Error\] Line 1, Column 12: Unterminated string\. Strings cannot span multiple lines"
+            with self.assertRaisesRegex(ValueError, expected_error_regex):
+                lexer.get_next_token()
+
+    def test_string_unterminated_by_eof(self):
+        source_code = '"never closed'
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            with self.assertRaisesRegex(ValueError, r"\[Lexical Error\] Line 1, Column 14: Unterminated string at end of file\."):
+                lexer.get_next_token()
+
+    def test_string_unterminated_by_eof_after_escape(self):
+        source_code = '"a\\'
+        with StreamReader.from_string(source_code) as reader:
+            lexer = Lexer(reader)
+            with self.assertRaisesRegex(ValueError, r"\[Lexical Error\] Line 1, Column 4: Unterminated string at end of file after escape character\."):
+                lexer.get_next_token()
+
+    def test_string_length_limit(self):
+        temp_lexer = Lexer(StreamReader.from_string(""))
+        limit = temp_lexer.config.max_string_length
+
+        valid_content = "a" * limit
+        valid_source = f'"{valid_content}"'
         
-#         source_code = r'"hello" "line\nbreak" "esc\"quote" "unknown \q escape"'
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
+        with StreamReader.from_string(valid_source) as reader:
+            lexer = Lexer(reader)
+            self.assert_next_token(lexer, TokenType.STRING_LITERAL, valid_content)
 
-#             self.assertEqual(lexer.get_next_token().value, "hello")
-#             self.assertEqual(lexer.get_next_token().value, "line\nbreak") 
-#             self.assertEqual(lexer.get_next_token().value, 'esc"quote') 
-#             self.assertEqual(lexer.get_next_token().value, r'unknown \q escape') 
-#             self.assertEqual(lexer.get_next_token().type, TokenType.EOF)
-
-#     def test_string_unterminated_errors(self):
-#         """Tests that unterminated strings (EOF or newline) properly raise exceptions."""
+        invalid_content = "a" * (limit + 1)
+        invalid_source = f'"{invalid_content}"'
         
-#         with StreamReader.from_string('"multi \n line"') as reader1:
-#             lexer1 = Lexer(reader1)
-#             with self.assertRaises(ValueError) as context1:
-#                 lexer1.get_next_token()
-#             self.assertIn("Strings cannot span multiple lines", str(context1.exception))
+        overflow_column = limit + 2
+        with StreamReader.from_string(invalid_source) as reader:
+            lexer = Lexer(reader)
             
-#         with StreamReader.from_string('"never closed') as reader2:
-#             lexer2 = Lexer(reader2)
-#             with self.assertRaises(ValueError) as context2:
-#                 lexer2.get_next_token()
-#             self.assertIn("Unterminated string at end of file", str(context2.exception))
-
-#     def test_string_empty_and_escape_newline(self):
-#         """Verifies empty strings and ensures \\n is converted to a real newline character."""
-#         source_code = r'"" "123\n123"'
-#         with StreamReader.from_string(source_code) as reader:
-#             lexer = Lexer(reader)
-            
-#             token1 = lexer.get_next_token()
-#             self.assertEqual(token1.type, TokenType.STRING_LITERAL)
-#             self.assertEqual(token1.value, "")
-            
-#             token2 = lexer.get_next_token()
-#             self.assertEqual(token2.type, TokenType.STRING_LITERAL)
-#             self.assertEqual(token2.value, "123\n123")
-#             self.assertEqual(len(token2.value), 7)
+            expected_error_regex = rf"\[Lexical Error\] Line 1, Column {overflow_column}: String literal exceeds maximum length"
+            with self.assertRaisesRegex(ValueError, expected_error_regex):
+                lexer.get_next_token()
 
 if __name__ == '__main__':
     unittest.main()

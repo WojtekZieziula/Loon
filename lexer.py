@@ -185,19 +185,19 @@ class Lexer:
 
         while self.reader.current_char != ETX and self.reader.current_char != '"':
             if len(value_chars) >= self.config.max_string_length:
-                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: String literal exceeds maximum length of {self.config.max_string_length} characters.")
+                raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: String literal exceeds maximum length of {self.config.max_string_length} characters.")
 
             char = self.reader.current_char
 
             if char == '\n':
-                raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unterminated string. Strings cannot span multiple lines.")
+                raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string. Strings cannot span multiple lines.")
             
             if char == '\\':
                 self.reader.advance()
                 escaped_char = self.reader.current_char
                 
                 if escaped_char == ETX:
-                    raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unterminated string at end of file after escape character.")
+                    raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string at end of file after escape character.")
                 
                 if escaped_char in escape_map:
                     value_chars.append(escape_map[escaped_char])
@@ -209,7 +209,7 @@ class Lexer:
             self.reader.advance()
             
         if self.reader.current_char == ETX:
-            raise ValueError(f"[Lexical Error] Line {start_line}, Column {start_col}: Unterminated string at end of file.")
+            raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string at end of file.")
             
         self.reader.advance() # skip the closing quote '"'
         
