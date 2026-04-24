@@ -1,0 +1,915 @@
+### Wstęp
+
+**Loon** jest skryptowym językiem programowania zaprojektowanym w celu ułatwienia i automatyzacji zadań związanych z zarządzaniem fizycznym systemem plików i katalogów. Łączy on uniwersalność klasycznych konstrukcji programistycznych z niestandardowymi typami danych, dedykowanymi stricte do operacji dyskowych. Dzięki rygorystycznemu systemowi typów oraz traktowaniu danych jako niemutowalnych zbiorów, język ten uodparnia skrypty na typowe błędy spotykane w klasycznych językach powłoki, takie jak użycie niezainicjowanych zmiennych czy kontynuowanie pracy programu pomimo awarii kluczowych operacji. W rezultacie programista otrzymuje narzędzie, które pozwala zarządzać strukturą plików w sposób zwięzły, czytelny i w pełni kontrolowany.
+
+### 1. Wymagania
+
+#### 1.1. Wymagania funkcjonalne
+
+* Silne i statyczne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`), złożonych (`File`, `Fileset`, `Directory`, `Error`) oraz wyliczeniowych, wspierane przez mechanizm lokalnej inferencji typów oraz inteligentnego rzutowania (Smart Casting) wewnątrz instrukcji warunkowych.
+* Interakcja z użytkownikiem poprzez konsolę (`print`, `input`) oraz obsługa standardowych strumieni `stdin`, `stdout` i `stderr`.
+* Bezpośrednie skanowanie struktury katalogów za pomocą dedykowanego konstruktora kolekcji (`Fileset`), tworzenie bezpiecznych "uchwytów" do pojedynczych bytów (`File`, `Directory`) oraz wykonywanie operacji dyskowych (kopiowanie, przenoszenie, usuwanie, zmiana nazw) poprzez wywoływanie metod na tych obiektach.
+* Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz metody strumieniowe pozwalające na łańcuchowe filtrowanie, sortowanie i iterację po wynikach wyszukiwania z wykorzystaniem niejawnego kontekstu ewaluacji i symbolu referencji (`$`).
+* Obsługa instrukcji warunkowych (`if/elif/else`), pętli warunkowych (`while`), bezpiecznych pętli iteracyjnych (`foreach`), instrukcji skoku (`break`, `continue`) oraz mechanizmu przechwytywania błędów czasu wykonania (`try/catch` z obsługą wielokrotnych bloków filtrujących typ błędu). Język wspiera również operatory przypisania złożonego (`+=`, `-=`, `*=`, `/=`).
+* Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z parametrami opcjonalnymi i domyślnymi wartościami oraz wywoływania ich z użyciem argumentów nazwanych w celu pomijania wybranych parametrów domyślnych.
+
+#### 1.2. Wymagania niefunkcjonalne
+
+* Interpreter oraz wbudowane mechanizmy języka (np. obsługa ścieżek bezwzględnych) są projektowane natywnie dla systemów z rodziny Linux/POSIX.
+* Interpreter zrealizowany w języku Python, oparty na klasycznym potoku przetwarzania (Lexer -> Parser -> AST -> Visitor).
+* Całkowita niemutowalność reprezentacji danych w pamięci (zmiennych i obiektów) w celu zapobiegania ukrytym efektom ubocznym wewnątrz logiki skryptu (np. niejawnej modyfikacji oryginalnego zbioru plików wewnątrz funkcji).
+* Bezwzględne przerywanie skryptu w przypadku nieobsłużonych błędów (np. brak uprawnień do pliku).
+* Optymalizacja zużycia pamięci poprzez przekazywanie typów złożonych przez referencję oraz realizację kolekcji w oparciu o zbiory uporządkowane (Tree Sets), co gwarantuje natychmiastowy i deterministyczny, alfabetyczny porządek obiektów (na podstawie pełnej ścieżki).
+* Standaryzacja komunikatów o błędach za pomocą wbudowanego, niemutowalnego obiektu `Error` oraz globalnych literałów wyliczeniowych (np. `IOError`, `ValueError`). Każdy błąd musi informować użytkownika o dokładnej lokalizacji problemu (numer linii i kolumny), źródle awarii oraz jasno precyzować naturę usterki.
+* Mechanizm akumulacji błędów na etapie parsowania, pozwalający na znalezienie i wypisanie wielu usterek składniowych podczas pojedynczego uruchomienia interpretera, zamiast przerywania pracy po pierwszym błędzie.
+
+---
+
+### 2. Typy danych i zmienne
+
+Język charakteryzuje się statycznym i silnym typowaniem. Dzięki lokalnej inferencji typów programista nie musi jawnie określać typu zmiennej podczas jej inicjalizacji, jednak raz ustalony typ jest rygorystycznie pilnowany przez analizator semantyczny podczas kolejnych przypisań i wykonywania operacji. W celu zapewnienia większej elastyczności i zwiększenia wygody użytkownika zdefiniowana została zamknięta lista dozwolonych, niejawnych konwersji.
+
+#### 2.1. Wbudowane typy danych
+
+Język operuje na 9 podstawowych typach danych:
+
+1. **`int`** 
+   * Reprezentuje 64-bitową liczbę całkowitą ze znakiem (zakres od `-9 223 372 036 854 775 808` do `9 223 372 036 854 775 807`). 
+   * Próba przypisania wartości przekraczającej ten zakres lub wynik operacji arytmetycznej przekraczający ten zakres skutkuje zgłoszeniem błędu czasu wykonania (`ArithmeticError`) i przerwaniem wykonywania programu.
+
+2. **`float`** 
+   * Reprezentuje 64-bitową liczbę zmiennoprzecinkową podwójnej precyzji (zgodnie ze standardem IEEE 754, zakres od ok. `±2.23e-308` do `±1.80e+308`). 
+   * Próba przypisania wartości przekraczającej ten zakres lub wynik operacji arytmetycznej przekraczający dopuszczalny zakres skutkuje zgłoszeniem błędu czasu wykonania (`ArithmeticError`) i przerwaniem wykonywania programu. 
+   * **Rzutowanie niejawne:** Język dopuszcza bezpieczną promocję typu `int` na `float` w wyrażeniach arytmetycznych (np. dodanie `int + float` zwróci `float`).
+
+3. **`bool`** 
+   * Przyjmuje wyłącznie wartości `true` lub `false`.
+   * **Rzutowanie niejawne:** Dla wygody programisty język dopuszcza niejawne rzutowanie wewnątrz warunków instrukcji `if` oraz `while`, a także dla wszystkich operandów operatorów logicznych (`and`, `or`, `!`):
+      * Typy liczbowe (`int`, `float`) - wartość `0` (lub `0.0`) ewaluuje do `false`, każda inna do `true`.
+      * Typ `string` - pusty ciąg znaków `""` ewaluuje do `false`, każdy inny do `true`.
+      * Typ `Fileset` - pusty zbiór (`.count == 0`) ewaluuje do `false`, zbiór posiadający minimum jeden element do `true`.
+      * Typy `File` oraz `Directory` - ewaluują do `true` wyłącznie wtedy, gdy reprezentowany przez nie fizyczny plik lub katalog aktualnie istnieje na dysku (następuje niejawne wywołanie metody `.exists()`). Jeśli fizyczny byt nie istnieje, obiekt ewaluuje do `false`.
+
+4. **`string`**
+   * Ograniczony obustronnie cudzysłowem, np. `"text"`.
+   * Może zawierać dowolne znaki. Wspiera znaki ucieczki: `\n`, `\t`, `\"` oraz `\\`. Wystąpienie niezamkniętego cudzysłowu do końca linii kodu generuje błąd leksykalny.
+
+5. **`File`**
+   * Reprezentuje pojedynczy fizyczny plik w systemie.   
+   * **Wszystkie atrybuty obiektu `File` są właściwościami tylko do odczytu.** Fizyczna modyfikacja plików odbywa się wyłącznie poprzez wywoływanie na nich odpowiednich metod.
+   * Obiekt `File` jest snapshotem metadanych pliku, pobranym dokładnie w momencie jego utworzenia.
+   * **Właściwości:**
+      * `.name` -> zwraca typ `string` (nazwa bazowa pliku, bez końcowego rozszerzenia). W przypadku plików ukrytych typu POSIX (np. `".bashrc"`), cała nazwa traktowana jest jako nazwa bazowa.
+      * `.ext` -> zwraca typ `string` (rozszerzenie pliku wyodrębnione od ostatniej kropki, np. `".pdf"`).
+        * *Przykłady:*
+            * Plik `document.pdf`: `.name == "document"`, `.ext == ".pdf"`
+            * Plik `Makefile`: `.name == "Makefile"`, `.ext == ""`
+            * Plik `.bashrc`: `.name == ".bashrc"`, `.ext == ""`
+            * Plik `archive.tar.gz`: `.name == "archive.tar"`, `.ext == ".gz"`
+      * `.fullname` -> zwraca typ `string` (pełna nazwa pliku z rozszerzeniem, np. `"raport.pdf"`).
+      * `.path` -> zwraca typ `string` (pełna, bezwzględna i znormalizowana ścieżka dostępu. W przypadku symlinków interpreter automatycznie rozwiązuje je do fizycznej, absolutnej lokalizacji pliku docelowego, co zapobiega powstawaniu duplikatów w zbiorach).
+      * `.size` -> zwraca typ `int` (dokładny rozmiar zawartości pliku w bajtach). W przypadku obiektów reprezentujących pliki, które nie istnieją jeszcze fizycznie na dysku, zwraca `0`.
+      * `.allocated_size` -> zwraca typ `int` (rzeczywisty rozmiar miejsca zajmowanego przez plik na dysku w bajtach, wynikający z alokacji bloków systemu plików). Dla nieistniejących plików zwraca `0`.
+
+6. **`Directory`**
+   * Reprezentuje pojedynczy fizyczny folder (katalog) w systemie.
+   * Podobnie jak plik, jest niemutowalnym snapshotem i jego atrybuty są tylko do odczytu.
+   * **Właściwości:**
+      * `.name` -> zwraca typ `string` (nazwa katalogu, np. `"home"`).
+      * `.path` -> zwraca typ `string` (pełna, bezwzględna ścieżka dostępu do katalogu, znormalizowana analogicznie jak w przypadku obiektu `File`).
+
+7. **`Fileset`**
+   * Reprezentuje kolekcję unikalnych obiektów typu `File` oraz `Directory`. 
+   * Architektonicznie jest to zbiór uporządkowany (Tree Set). Nie posiada indeksów numerycznych, jednak gwarantuje, że elementy są w nim zawsze trzymane i iterowane w stałym, deterministycznym porządku alfabetycznym (rosnąco) według ich pełnej ścieżki dostępu (`.path`).
+   * Zbiór nie dopuszcza duplikatów. Interpreter ocenia tożsamość obiektów wyłącznie na podstawie ich właściwości `.path`. 
+   * **Właściwości:**
+      * `.count` -> zwraca typ `int` (aktualna ilość wszystkich elementów w zbiorze).
+      * `.size` -> zwraca typ `int` (suma dokładnych rozmiarów zawartości wszystkich obiektów typu `File` w zbiorze, wyrażona w bajtach).
+      * `.allocated_size` -> zwraca typ `int` (suma rzeczywistego rozmiaru miejsca zajmowanego na dysku przez wszystkie obiekty typu `File` w zbiorze, wyrażona w bajtach).
+
+8. **`Error`**
+   * Reprezentuje obiekt błędu czasu wykonania, generowany przez interpreter i przechwytywany wyłącznie w bloku `catch`.
+   * **Właściwości:**
+      * `.code` -> zwraca wartość typu wyliczeniowego, np. `IOError` lub `PermissionError`, jednoznacznie definiującą rodzaj błędu.
+      * `.msg` -> zwraca typ `string` (szczegółowy i czytelny dla człowieka komunikat błędu).
+      * `.source` -> zwraca typ `string` (informacja o źródle błędu, np. numer linii w kodzie: `"Line 42"`).
+
+9. **Typy Wyliczeniowe**
+   * Język pozwala na definiowanie własnych, nazwanych typów wyliczeniowych za pomocą składni klamrowej. Typy te mogą być deklarowane **globalnie** (co pozwala na używanie ich jako typów parametrów między funkcjami) lub **lokalnie** (tylko na potrzeby wewnętrznej funkcji).
+   * Konstruktor automatycznie i niejawnie przypisuje wartościom kolejne liczby całkowite (indeksowane od `0`). Programista może jednak **jawnie nadpisać wartość liczbową** dla wybranego literału za pomocą operatora przypisania. Kolejne literały będą kontynuować inkrementację od ostatniej podanej wartości.
+   
+   *Przykład:*
+     ```
+     Status {
+         START,       # domyślnie 0
+         PENDING,     # domyślnie 1
+         ERROR = 404, # nadpisane na 404
+         FATAL        # kontynuuje od 404, więc wynosi 405
+     }
+     ```
+    * Typy wyliczeniowe podlegają ścisłym regułom unikalności, a ich naruszenie generuje błąd semantyczny:
+        * **Unikalność kluczy:** Wewnątrz jednego typu wyliczeniowego nazwy składowych nie mogą się powtarzać (np. `Color { RED, RED }` jest zabronione).
+        * **Unikalność wartości:** Przypisane wartości liczbowe nie mogą się dublować.
+    
+    *Przykład:*
+    ```
+    Color { 
+        RED,         # domyślnie 0
+        GREEN,       # domyślnie 1
+        BLUE = 0     # BŁĄD SEMANTYCZNY: Wartość 0 jest już przypisana do RED
+    }
+    ```
+   * Dostęp do poszczególnych wartości odbywa się poprzez notację kropkową wywoływaną na nazwie typu: `Status.START`.
+   * Wartości wyliczeniowe można porównywać operatorami równości (`==`, `!=`), rzutować na tekst operatorem `as string` (zwraca dokładną nazwę literału, np. `"ERROR"`) oraz rzutować na liczbę operatorem `as int` (zwraca wewnętrzny indeks/kod błędu).
+   * Interpreter dostarcza również gotowy zestaw wbudowanych literałów wyliczeniowych, dedykowanych wyłącznie do obsługi błędów (wartości: `ValueError`, `PermissionError`, `IOError`, `LimitExceeded`, `ArithmeticError`, `UnknownError`). Posiadają one na sztywno przypisane kody systemowe (zgodnie z tabelą w sekcji 7.4). Są one traktowane jako globalne stałe i używa się ich bezpośrednio (bez kropki).
+
+#### 2.2. Deklaracja, inicjalizacja, ponowne przypisanie i mutowalność
+
+* Programista nie podaje jawnie typu zmiennej podczas jej deklaracji (z jedynym wyjątkiem parametrów w definicjach funkcji). We wszystkich innych przypadkach typ jest automatycznie dedukowany przez analizator semantyczny na podstawie wartości przypisanej po prawej stronie znaku równości (bądź niejawnie narzucany, jak w przypadku zmiennej w bloku `catch`).
+    * *Przykład:* `x = 5;`              (Analizator wie, że `x` to `int`)
+    * *Przykład:* `text = "hello";`     (Analizator wie, że `tekst` to `string`)
+* Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji.
+* Mimo braku słów kluczowych typów przy zmiennych, język pozostaje silnie i statycznie typowany. Typ zmiennej zostaje "zamrożony" w momencie jej pierwszej inicjalizacji. Próba przypisania do niej później wartości o innym typie zostanie zablokowana.
+    * *Przykład:* 
+        ```
+        counter = 0;                    # Utworzenie zmiennej typu int
+        counter += 1;                   # Poprawne
+        counter = "one";                # Błąd semantyczny - niezgodność typów (oczekiwano int, podano string)
+        ```
+* Należy pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone oraz wyliczeniowe) są **niemutowalne**:
+    * **Typy proste:** Operacja przypisania nowej wartości polega na wygenerowaniu w pamięci zupełnie nowego obiektu i przepięciu do niego referencji zmiennej.
+    * **Typy złożone i wyliczeniowe:** Atrybuty obiektów `File`, `Directory` oraz `Error` są właściwościami wyłącznie do odczytu. Wartości wyliczeniowe po zainicjowaniu nie mogą być modyfikowane. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz wywoływanie metod filtrujących) co do zasady generują i zwracają **zupełnie nowy obiekt zbioru**, pozostawiając oryginalną kolekcję nienaruszoną w pamięci. **Wyjątkiem** jest sytuacja, w której operacja nie zmienia stanu faktycznego kolekcji (np. próba dodania pliku, który już znajduje się w zbiorze, lub odjęcia pliku, którego w nim nie ma). W ramach optymalizacji pamięciowej, interpreter zwraca wtedy referencję do oryginalnego, niemutowalnego obiektu `Fileset`.
+
+#### 2.3. Zasięg widoczności i przykrywanie zmiennych
+* Język nie posiada globalnego zasięgu dla zmiennych.
+* Czas życia i widoczność zmiennej są ograniczone do bloku kodu, w którym została zadeklarowana. Blok kodu wyznaczają nawiasy klamrowe `{ }`. Zmienna zadeklarowana w danym bloku jest widoczna we wszystkich jego blokach wewnętrznych. 
+    * *Przykład:*
+        ```
+        x = 5;
+        {
+            y = x - 2;                  # Poprawne (x jest widoczne w bloku wewnętrznym)
+        }
+        y = 12;                         # Błąd semantyczny - użycie zmiennej y poza blokiem kodu, w którym została zadeklarowana
+        ```
+* Ze względu na brak słów kluczowych określających deklarację, język **nie obsługuje przykrywania zmiennych**. Użycie w bloku wewnętrznym identyfikatora, który istnieje już w bloku zewnętrznym, zawsze skutkuje przypisaniem nowej wartości do istniejącej zmiennej zewnętrznej, a nie utworzeniem nowej, lokalnej zmiennej.
+    * *Przykład:*
+        ```
+        a = 10;
+        if (a == 10) {
+            a = 20;                     # Nadpisanie zewnętrznej zmiennej 'a', a nie deklaracja nowej
+            print(a);                   # Wypisane zostanie 20
+        }
+        print(a);                       # Wypisane zostanie 20, ponieważ zmienna zewnętrzna została zmodyfikowana
+        ```
+
+#### 2.4. Komentarze
+Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny całkowicie ignoruje wszystkie znaki znajdujące się po `#`, aż do napotkania znaku nowej linii, nie przekazując ich do analizatora składniowego.
+
+#### 2.5. Identyfikatory i zasady nazewnictwa
+
+Nazwy zmiennych, typów oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych zasad jest wyłapywane przez interpreter na różnych etapach analizy kodu, w zależności od natury błędu:
+
+* Identyfikator może składać się wyłącznie z małych i wielkich liter alfabetu angielskiego (`a-z`, `A-Z`), cyfr (`0-9`) oraz znaku podkreślenia (`_`). Użycie niedozwolonego znaku (np. `@`, `&`) skutkuje **błędem leksykalnym**.
+* Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i prowadzi do **błędu leksykalnego**.
+* Maksymalna długość identyfikatora wynosi **255 znaków**.
+* Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
+* Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `elif`, `while`, `int`, `File`, `true`, `false`, `is`). Próba użycia słowa kluczowego jako nazwy generuje **błąd składniowy**.
+* Nazwy wbudowanych literałów błędów (np. `ValueError`, `IOError`) są chronionymi stałymi globalnymi. Próba użycia ich jako nazwy własnej zmiennej zostanie zablokowana i wygeneruje **błąd semantyczny**.
+* Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `input`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje **błąd semantyczny** (Redefinition of built-in identifier).
+* Z powyższych reguł wyłączony jest pojedynczy znak dolara (`$`). Jest to specjalny, wbudowany identyfikator referencyjny, pełniący rolę zmiennej lokalnej wyłącznie wewnątrz niejawnego kontekstu metod strumieniowych obiektu `Fileset` (np. `.where()` czy `.each()`). Próba przypisania do niego wartości (np. `$ = 5;`) lub użycia jako nazwy własnej funkcji skończy się błędem semantycznym.
+* Przestrzeń nazw dla **funkcji** oraz **typów wyliczeniowych** jest wspólna i chroniona. Próba zdefiniowania dwóch funkcji o tej samej nazwie, dwóch typów wyliczeniowych o tej samej nazwie, lub typ wyliczeniowy o nazwie istniejącej funkcji (i odwrotnie) zostanie zablokowana i wygeneruje **błąd semantyczny** (Redefinition of identifier).
+
+---
+
+### 3. Operatory i tabela konwersji typów
+
+Język definiuje z góry określone, dopuszczalne kombinacje typów dla operatorów wieloargumentowych. Każda próba użycia operatora dla kombinacji typów niewymienionej w poniższej tabeli skutkuje błędem semantycznym (np. próba dodania `File + int`).
+
+#### 3.1. Tabela operatorów dwuargumentowych
+
+Wyrażenia arytmetyczne i logiczne mogą być grupowane za pomocą nawiasów okrągłych `( )`, co pozwala na wymuszenie niestandardowej kolejności obliczeń. W przypadku braku nawiasów, interpreter stosuje priorytety operatorów opisane w rozdziale **3.3**. 
+
+Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub `0.0`) zawsze skutkuje natychmiastowym błędem czasu wykonania (`ArithmeticError`).
+
+| Lewy operand | Operator(y) | Prawy operand | Typ wynikowy | Opis działania |
+| :--- | :---: | :--- | :--- | :--- |
+| `int` | `+`, `-`, `*`, `/` | `int` | `int` | Standardowa arytmetyka całkowitoliczbowa. |
+| `float` | `+`, `-`, `*`, `/` | `float` | `float` | Arytmetyka zmiennoprzecinkowa. |
+| `int` | `+`, `-`, `*`, `/` | `float` | `float` | Arytmetyka zmiennoprzecinkowa, niejawna promocja lewego operandu (`int`) do `float` przed operacją. |
+| `float` | `+`, `-`, `*`, `/` | `int` | `float` | Arytmetyka zmiennoprzecinkowa, niejawna promocja prawego operandu (`int`) do `float` przed operacją. |
+| `int` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int` | `bool` | Porównanie wartości całkowitoliczbowych. |
+| `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych. |
+| `int` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja lewego operandu (`int`) do `float` przed porównaniem. |
+| `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja prawego operandu (`int`) do `float` przed porównaniem. |
+| `dowolny typ` | `is` | `Typ` (nazwa) | `bool` | Sprawdzenie typu. Zwraca `true`, jeśli lewy operand jest instancją typu podanego po prawej stronie (np. `file is File`). Operator ten uruchamia w analizatorze semantycznym mechanizm "Smart Castingu" wewnątrz instrukcji warunkowych. |
+| `dowolny typ` | `and`, `or` | `dowolny typ` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. Interpreter niejawnie rzutuje operandy na typ `bool` przed dokonaniem ewaluacji. |
+| `string` | `+` | `string` | `string` | Konkatenacja dwóch ciągów znaków. |
+| `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
+| `Typ wyliczeniowy` | `==`, `!=` | `Typ wyliczeniowy` | `bool` | Sprawdzenie tożsamości. Wymaga, aby oba operandy należały do **tego samego** typu wyliczeniowego (np. oba to `Status`). Zwraca `true` dla `==`, jeśli reprezentują ten sam literał. Próba porównania wartości z dwóch różnych typów wyliczeniowych (np. `Status.OK == OtherStatus.OK`) generuje błąd semantyczny. |
+| `Error` | `==`, `!=` | `Typ wyliczeniowy` | `bool` | Operacja ta została wprowadzona w celu uproszczenia porównywania typów błędów w bloku `catch`. Przykładowo zamiast `error.code == ValueError` wystarczy zapis `error == ValueError` - interpreter niejawnie sprowadza obiekt error do jego właściwości `code` i zachodzi standardowe porównanie typów wyliczeniowych opisane powyżej. Zwraca `true` dla `==`, jeśli kody są identyczne. Wymaga, aby prawy operand należał do zbioru wbudowanych literałów błędów (np. `IOError`, `PermissionError`). Próba przyrównania obiektu `Error` do typu wyliczeniowego zdefiniowanego przez użytkownika zostanie potraktowana jako błąd semantyczny. |
+| `File` | `==`, `!=` | `File` | `bool` | Sprawdzenie tożsamości dwóch plików. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
+| `Directory` | `==`, `!=` | `Directory` | `bool` | Sprawdzenie tożsamości dwóch katalogów. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
+| `Fileset` | `==`, `!=` | `Fileset` | `bool` | Sprawdzenie identyczności dwóch zbiorów. Zwraca `true` dla `==` jeśli oba zbiory zawierają dokładnie te same obiekty, niezależnie od ich kolejności. |
+| `Fileset` | `+` | `Fileset` | `Fileset` | Suma zbiorów. Zwraca **nowy** obiekt `Fileset` zawierający unikalne obiekty z obu kolekcji. Jeśli prawy zbiór w całości zawiera się w lewym (lub jest pusty), zwraca referencję do **lewego** zbioru. Jeśli lewy zbiór w całości zawiera się w prawym (lub jest pusty), zwraca referencję do **prawego** zbioru. |
+| `Fileset` | `-` | `Fileset` | `Fileset` | Różnica zbiorów. Zwraca **nowy** obiekt `Fileset` z elementami lewego zbioru, których nie ma w prawym. Jeśli żaden element nie został usunięty, zwraca referencję do **lewego** zbioru. |
+| `Fileset` | `+` | `File` lub `Directory` | `Fileset` | Dodaje pojedynczy obiekt do zbioru. Zwraca **nowy** obiekt `Fileset`. Jeśli obiekt już istnieje w zbiorze, operacja jest bezkosztowa i zwraca referencję do **oryginalnego** zbioru. |
+| `File` lub `Directory` | `+` | `Fileset` | `Fileset` | Dodaje pojedynczy obiekt do zbioru (przemienność operatora `+`). Działa analogicznie jak `Fileset + File` (zwraca nowy zbiór lub referencję do prawego zbioru). |
+| `Fileset` | `-` | `File` lub `Directory` | `Fileset` | Usuwa wskazany obiekt ze zbioru. Zwraca **nowy** obiekt `Fileset`. Jeśli obiektu nie było w zbiorze, operacja jest bezkosztowa i zwraca referencję do **oryginalnego** zbioru. |
+
+**Uwaga:** Operatory takie jak `+=`, `-=`, `*=` oraz `/=` podlegają dokładnie tym samym regułom zgodności typów, co ich podstawowe odpowiedniki (`+`, `-`, `*`, `/`) przedstawione w powyższej tabeli. Wszelkie próby użycia przypisania złożonego dla niezgodnych typów (np. `plik += 5`) zostaną odrzucone przez analizator semantyczny.
+
+#### 3.2. Operatory jednoargumentowe
+* `!` (Negacja logiczna): Dostępna dla typów wspierających ewaluację logiczną (`bool`, `int`, `float`, `string`, `Fileset`, `File` oraz `Directory`). Interpreter najpierw niejawnie rzutuje argument na typ `bool`, a następnie odwraca jego stan. 
+  * *Przykłady:* `!""` zwróci `true`, pusty zbiór `!Fileset("/empty_dir")` zwróci `true`, a nieistniejący plik `!moj_plik` zwróci `true`.
+  * Próba użycia negacji na typach, które nie mają logicznej reprezentacji (Typy wyliczeniowe oraz `Error`), zostanie natychmiast zablokowana przez analizator semantyczny.
+  
+#### 3.3. Hierarchia i priorytety operatorów
+
+Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest ściśle zdefiniowana przez poniższą tabelę priorytetów. Poziom 1 oznacza najwyższy priorytet (operacje wykonywane w pierwszej kolejności). Kolumna "Łączność" definiuje kierunek ewaluacji w przypadku wystąpienia kilku operatorów o tym samym priorytecie obok siebie.
+
+| Priorytet | Operator(y) | Opis | Łączność |
+| :---: | :--- | :--- | :--- |
+| **1** | `( )`, `.` | Nawiasy grupujące, wywołanie funkcji/metody, dostęp do właściwości obiektu | Lewostronna |
+| **2** | `as` | Operator rzutowania typu | Lewostronna |
+| **3** | `-`, `!` | Operatory jednoargumentowe | Prawostronna |
+| **4** | `*`, `/` | Mnożenie i dzielenie | Lewostronna |
+| **5** | `+`, `-` | Dodawanie, odejmowanie, konkatenacja stringów, operacje na zbiorach | Lewostronna |
+| **6** | `<`, `<=`, `>`, `>=`, `is` | Operatory relacyjne i sprawdzanie typu | Niełączne |
+| **7** | `==`, `!=` | Operatory porównania | Niełączne |
+| **8** | `and` | Koniunkcja logiczna | Lewostronna |
+| **9** | `or` | Alternatywa logiczna | Lewostronna |
+| **10** | `=` | Przypisanie | Prawostronna |
+| **10** | `+=`, `-=`, `*=`, `/=` | Przypisanie złożone | Niełączne |
+
+*Przykłady:*
+* **Łączność lewostronna:** Operacje są grupowane od lewej do prawej. 
+  Dla wyrażenia `10 - 4 - 2`, interpreter zewaluuje je jako `(10 - 4) - 2`, co da wynik `4`. 
+  
+* **Łączność prawostronna:** Operacje są grupowane od prawej do lewej. 
+  W przypadku kaskadowego przypisania `a = b = c = 5;`, interpreter najpierw przypisze `5` do `c`, następnie wartość `c` do `b`, a na końcu wartość `b` do `a`.
+  Podobnie dla operatorów jednoargumentowych: `!!true` zostanie zewaluowane od prawej strony jako `!(!true)`, co ostatecznie zwróci `true`.
+
+* **Brak łączności (Niełączne):** Oznacza, że danego operatora nie można użyć kaskadowo w tym samym wyrażeniu bez jawnego użycia nawiasów lub operatorów logicznych.
+  * *Błąd:* `a < b < c`
+  * *Prawidłowe użycie:* `a < b and b < c`
+
+* **Przypisanie złożone:** Operatory takie jak `+=` czy `-=` stanowią skrócony zapis operacji na tej samej zmiennej (np. instrukcja `x += 5` jest wewnętrznie rozwijana przez interpreter do postaci `x = x + 5`).
+
+#### 3.4. Rzutowanie jawne
+Język udostępnia operator `as` dokonujący jawnej konwersji typów (`expression as type`).
+
+* `as string` - konwertuje `int`, `float`, `bool` oraz wartości wyliczeniowe na reprezentację tekstową (`string`). 
+    * W przypadku typu wyliczeniowego zwracana jest dokładna nazwa literału (np. `"CRITICAL"`).
+    * Jeśli konwersja ze `string` na typ liczbowy się nie powiedzie (np. podano nieliczbowy ciąg znaków), interpreter natychmiast przerwie działanie i zgłosi błąd czasu wykonania (`ValueError`).
+* `as int` - konwertuje:
+    * `float` na `int` (odcięcie części ułamkowej, bez zaokrąglania).
+    * `string` na `int` (jeśli ciąg znaków zawiera poprawną liczbę całkowitą).
+    * wartości wyliczeniowe na ich wewnętrzną reprezentację liczbową (np. `IOError as int` zwróci `3`, a pierwszy element zdefiniowanego przez użytkownika typu wyliczeniowego zwróci `0`).
+* `as float` - konwertuje:
+    * `string` na `float` (jeśli ciąg znaków reprezentuje poprawną liczbę, np. `"3.14"`. W przeciwnym razie interpreter zgłasza błąd `ValueError`).
+    * `int` na `float` (dodaje część ułamkową `.0`).
+* `as bool` - konwertuje:
+    * `int` oraz `float` na `bool` (wartości `0` i `0.0` ewaluują do `false`, każda inna wartość do `true`).
+    * `string` na `bool` (pusty ciąg znaków `""` to `false`, każdy inny tekst to `true`).
+    * `Fileset` na `bool` (pusty zbiór, czyli `.count == 0`, to `false`, minimum jeden element to `true`).
+    * `File` oraz `Directory` na `bool` (zwraca `true` wyłącznie wtedy, gdy fizyczny plik/katalog istnieje na dysku).
+
+---
+
+### 4. Funkcje
+
+Język pozwala na definiowanie własnych podprogramów w postaci funkcji. Ze względu na silne i statyczne typowanie, każda funkcja musi jawnie określać typy przyjmowanych argumentów oraz typ zwracanej wartości (jeśli funkcja nie zwraca wartości, deklaracja typu zwrotnego jest pomijana).
+Wszystkie funkcje muszą być deklarowane na globalnym poziomie skryptu. Język nie wspiera funkcji zagnieżdżonych (definiowania funkcji wewnątrz innej funkcji). Próba takiej deklaracji zostanie natychmiast odrzucona przez Parser jako błąd składniowy.
+
+#### 4.1. Deklaracja i wywoływanie
+Definicja funkcji rozpoczyna się bezpośrednio od unikalnej nazwy, po której następuje lista parametrów w nawiasach okrągłych. Jeśli funkcja zwraca wartość, typ zwracany podawany jest za nawiasami. Ciało funkcji znajduje się w nawiasach klamrowych. 
+Funkcja deklarująca zwracany typ musi zakończyć się instrukcją `return` zwracającą wartość zgodną z deklaracją.
+
+* *Przykład:*
+    ```
+    sum(int a, int b) int {
+        result = a + b;
+        return result;
+    }
+    
+    # Wywołanie wewnątrz innego bloku kodu
+    calculations = sum(5, 10);
+    ```
+
+W przypadku, gdy funkcja nie zwraca żadnej wartości (odpowiednik typu `void` z innych języków programowania), programista pomija deklarację typu przed nawiasem klamrowym. Instrukcja zwrotu na końcu takiego bloku nie jest wymagana. Można jednak w dowolnym miejscu użyć pustej instrukcji `return;`, aby natychmiastowo przerwać wykonywanie funkcji.
+
+* *Przykład:*
+    ```
+    print_file_info(File file) {
+        if (file.size == 0) {
+            print("Plik jest pusty.");
+            return; 
+        }
+        
+        print("Nazwa pliku: ", file.fullname);
+        print("Rozmiar logiczny: ", file.size, " bajtów");
+        print("Rozmiar na dysku: ", file.allocated_size, " bajtów");
+    }
+    ```
+
+#### 4.2. Przekazywanie argumentów
+Ze względu na optymalizację pamięci oraz bezpieczeństwo danych, język różnicuje sposób przekazywania argumentów do funkcji w zależności od ich typu:
+
+* **Przekazywanie przez wartość:** Typy proste (`int`, `float`, `bool`, `string`) oraz wartości wyliczeniowe są zawsze kopiowane.
+
+* **Przekazywanie przez referencję:** Złożone obiekty typu `Fileset`, `File`, `Directory` oraz `Error` są przekazywane przez referencję. Ponieważ wszystkie typy w języku są niemutowalne, mechanizm ten stosowany jest wyłącznie w celach optymalizacyjnych - zapobiega to kosztownemu i zbędnemu kopiowaniu dużych struktur w pamięci operacyjnej podczas wywoływania podprogramów. Operacja "modyfikująca" argument typu `Fileset` wewnątrz funkcji (np. dodanie pliku) wygeneruje w pamięci zupełnie nowy obiekt, a co za tym idzie, **nie wpłynie** na stan oryginalnego zbioru w zasięgu wywołującym.
+
+#### 4.3. Rekurencja
+Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli lub przepełnieniem stosu wywołań, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). 
+Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania skryptu i zgłoszeniem błędu czasu wykonania (`LimitExceeded`).
+
+#### 4.4. Przeciążanie i parametry domyślne
+Język **nie** wspiera przeciążania funkcji. W danym skrypcie nazwa funkcji musi być unikalna. Analizator semantyczny potraktuje próbę stworzenia dwóch funkcji o tej samej nazwie jako błąd.
+Aby zapewnić elastyczność, język obsługuje **argumenty opcjonalne z wartościami domyślnymi** oraz **argumenty nazwane**.
+* Parametry opcjonalne muszą znajdować się na samym końcu listy argumentów w definicji funkcji.
+* Jeśli podczas wywołania funkcji programista pominie argument opcjonalny, interpreter automatycznie podstawi jego domyślną wartość.
+* Aby pominąć jeden parametr domyślny, ale podać kolejny, programista może użyć **argumentów nazwanych** podczas wywołania, jawnie wskazując identyfikator parametru. Argumenty nazwane mogą wystąpić tylko po podaniu wszystkich argumentów pozycyjnych.
+* *Przykład:*
+    ```
+    scan_configs(string path, bool include_hidden = false, int max_depth = 1) Fileset {
+        # Ciało funkcji
+    }
+    
+    # Poprawne wywołania tej samej funkcji:
+    f1 = scan_configs("/etc/app");                           # include_hidden = false, max_depth = 1
+    f2 = scan_configs("/home/user", true);                   # include_hidden = true,  max_depth = 1
+    
+    # Użycie argumentu nazwanego (pomija include_hidden):
+    f3 = scan_configs("/var/log", max_depth = 5);            # include_hidden = false, max_depth = 5
+    ```
+    
+---
+
+### 5. Biblioteka standardowa i operacje systemowe
+
+Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w interpreterze. Interakcja z systemem plików opiera się na tworzeniu obiektów i wywoływaniu na nich metod. Próba wywołania metod dyskowych z niepoprawną ścieżką lub brakiem uprawnień systemu operacyjnego skutkuje natychmiastowym przerwaniem działania i wygenerowaniem obiektu błędu czasu wykonania (np. z kodem `IOError` lub `PermissionError`).
+
+#### 5.1. Operacje wejścia/wyjścia
+
+* `print(arg1, arg2, ...)`
+    * Funkcja przyjmuje dowolną liczbę argumentów dowolnego typu. 
+    * Interpreter niejawnie rzutuje każdy z przekazanych argumentów na typ tekstowy (odpowiednik użycia operatora `as string`), a następnie łączy je ze sobą bezpośrednio w jeden ciąg znaków. Na samym końcu wypisuje wynik na standardowe wyjście, dodając znak nowej linii.
+    * *Przykład:* `print("Rozmiar pliku ", file.name, " to ", file.size, " bajtów.");`
+* `input(arg1, arg2, ...) string`
+    * Działa analogicznie do funkcji `print` w kwestii przyjmowania argumentów: przyjmuje dowolną liczbę parametrów, rzutuje je na tekst i łączy bezpośrednio ze sobą, aby wyświetlić prompt dla użytkownika, a następnie zatrzymuje wykonywanie skryptu i oczekuje na wprowadzenie tekstu ze standardowego wejścia (aż do wciśnięcia klawisza Enter). 
+    * Funkcja zawsze zwraca wprowadzony przez użytkownika ciąg znaków jako `string`. Aby wczytać liczbę, należy użyć jawnego rzutowania.
+    * *Przykład:* `limit = input("Podaj limit plików dla folderu ", folder.name, ": ") as int;`
+* **Reprezentacja obiektów:**
+    * W przypadku przekazania do funkcji `print` lub `input` całego obiektu typu złożonego lub wyliczeniowego, mechanizm niejawnego rzutowania generuje jego ustandaryzowaną reprezentację tekstową:
+        * Typy `File` oraz `Directory` rzutowane są do formatu ze znacznikiem typu i pełną ścieżką, np. `<File: /home/user/dokument.txt>`.
+        * Typ `Fileset` rzutowany jest do formatu zawierającego informację o liczbie elementów oraz bezpieczny podgląd zawartości (maksymalnie 3 pierwsze elementy pobrane ze zbioru, zgodnie z jego aktualnym porządkiem sortowania). Zapobiega to zalaniu konsoli przy ogromnych kolekcjach, dając jednocześnie podgląd faktycznego stanu kolekcji.
+          * *Przykłady:*
+            * Zbiór domyślny (alfabetyczny): `<Fileset [15 elements]: "/app/a.log", "/app/b.log", "/app/c.log", ...>`
+            * Zbiór po użyciu `.order_descending(size)`: `<Fileset [15 elements]: "/app/huge_video.mp4", "/app/database.tar.gz", "/app/archive.zip", ...>`
+            * Pusty zbiór: `<Fileset [empty]>`
+        * Typ `Error` rzutowany jest do formatu zawierającego kod oraz wiadomość, np: `<Error [IOError]: Access denied>` lub `<Error [PermissionError]: Permission denied>`.
+        * Wartości wyliczeniowe rzutowane są bezpośrednio na swoją dokładną nazwę tekstową (np. `"IOError"` lub `"CRITICAL"`).
+
+#### 5.2. Konstruktory typów złożonych
+
+* `File(string path)`
+    * Zwraca obiekt `File` będący "uchwytem" dla wskazanej ścieżki. Obiekt może zostać utworzony niezależnie od tego, czy fizyczny plik aktualnie istnieje na dysku.
+    * Jeśli fizyczny byt pod wskazaną ścieżką *istnieje* w momencie wywołania konstruktora, ale jest katalogiem (a nie plikiem), interpreter natychmiast przerywa działanie i zgłasza błąd (`IOError`).
+* `Directory(string path)`
+    * Zwraca obiekt `Directory` będący "uchwytem" dla wskazanej ścieżki. Podobnie jak w przypadku pliku, fizyczny katalog nie musi istnieć w momencie tworzenia obiektu.
+    * Jeśli fizyczny byt pod wskazaną ścieżką *istnieje* w momencie wywołania konstruktora, ale jest plikiem (a nie katalogiem), interpreter natychmiast przerywa działanie i zgłasza błąd (`IOError`).
+* `Fileset(string path, int max_depth = 0)`
+    * Skanuje katalog pod podaną ścieżką `path` i zwraca zbiór (`Fileset`) zawierający znalezione w nim pliki (`File`) oraz podkatalogi (`Directory`).
+    * Jeśli podana ścieżka `path` nie istnieje lub wskazuje na plik zamiast na katalog, interpreter natychmiast przerywa działanie i zgłasza błąd (`IOError`).
+    * Parametr opcjonalny `max_depth` określa maksymalną głębokość przeszukiwania:
+        * `0` (domyślnie): skanuje wyłącznie bezpośrednio podaną ścieżkę (bez wchodzenia do podkatalogów).
+        * `> 0`: określa ile poziomów podkatalogów funkcja ma przeszukać (np. `1` oznacza wejście tylko jeden poziom w dół).
+        * `-1`: oznacza brak limitu głębokości (pełne, rekursywne przeszukanie drzewa).
+
+#### 5.3. Metody obiektu Fileset
+
+Metody filtrujące i sortujące zawsze zwracają nowy obiekt `Fileset`, nie modyfikując oryginalnego zbioru w pamięci.
+
+Wyrażenia przekazywane do tych metod są wykonywane iteracyjnie. W trakcie ewaluacji, właściwości obecnie przetwarzanego obiektu (np. `size`, `name`, `ext`) są automatycznie dostępne jako zmienne lokalne. Dodatkowo, język udostępnia specjalny symbol `$`, który stanowi referencję do samego, aktualnie przetwarzanego obiektu.
+
+Jeśli w zewnętrznym bloku kodu istnieje już zmienna o nazwie pokrywającej się z właściwością elementu Fileset (np. `size`), to wewnątrz wyrażenia strumieniowego (np. `.where()`) zewnętrzna zmienna zostaje tymczasowo przykryta. Użycie identyfikatora `size` zawsze odwoła się do rozmiaru przetwarzanego pliku. Aby wewnątrz wyrażenia odnieść się do zmiennej zewnętrznej, musi ona posiadać unikalną nazwę.
+
+**Metody filtrujące:**
+* `.filter_dirs()` -> Zwraca zbiór zawierający wyłącznie obiekty typu `Directory`.
+* `.filter_files()` -> Zwraca zbiór zawierający wyłącznie obiekty typu `File`.
+* `.where(expression)` -> Zwraca zbiór obiektów spełniających podany warunek logiczny.
+  * *Przykład:* `movies = movies.filter_files().where(size > 50000);`
+  * *Przykład:* `pdfs = documents.where(ext == ".pdf");`
+
+**Metody sortujące:**
+* `.order_by(expression)` -> Zwraca zbiór uporządkowany rosnąco według wyniku ewaluacji wyrażenia. Aby zachować logiczny sens, wyrażenie to musi ewaluować do typu `int`, `float` lub `string`. Próba sortowania po typie logicznym (np. `.order_by(size > 10)`) lub typach złożonych zostanie zablokowana przez analizator semantyczny.
+  * *Przykład:* `ascending = movies.order_by(size);`
+* `.order_descending(expression)` -> Zwraca zbiór uporządkowany malejąco. Analogicznie obowiązują te same reguły zgodności typów wyrażenia, co w przypadku metody `order_by`.
+  * *Przykład:* `descending = movies.order_descending(size);`
+
+**Metody selekcji i iteracji:**
+* `.first()` -> zwraca pojedynczy obiekt (`File` lub `Directory`), który znajduje się na pierwszej pozycji. Jeśli zbiór jest pusty, rzuca błąd `ValueError`.
+  * *Przykład:* `biggest = movies.order_descending(size).first();`
+* `.last()` -> Działa analogicznie do `.first()`, ale zwraca ostatni element ze zbioru.
+* `.take(int count)` -> Zwraca nowy obiekt `Fileset` zawierający maksymalnie `count` pierwszych elementów ze zbioru. Jeśli zbiór posiada mniej elementów niż żądana liczba, zwraca wszystkie dostępne.
+  * *Przykład:* `top_10 = movies.order_descending(size).take(10);`
+* `.take_last(int count)` -> Działa analogicznie do `.take()` - zwraca nowy obiekt `Fileset` zawierający co najwyżej `count` ostatnich elementów ze zbioru.
+* `.each(expression)` -> Wykonuje podane wyrażenie dla każdego elementu w zbiorze. Metoda ta nie zwraca wartości. 
+  * *Przykłady:* 
+  `scripts.filter_files().where(size < 10).each($.move_to("/archive"));`
+  `scripts.filter_files().where(size > 200).each(print($));`
+  
+**Metody operacyjne:**
+* `.copy_to(string destination_path)` -> Kopiuje wszystkie obiekty ze zbioru do folderu wskazanego w `destination_path`. 
+    * Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą zawartością). 
+    * Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
+    * Jeśli `destination_path` wskazuje na ścieżkę, pod którą na dysku istnieje już fizyczny plik (a nie katalog), system operacyjny uniemożliwi wykonanie operacji, a interpreter natychmiast zgłosi błąd (`IOError`).
+* `.move_to(string destination_path)` -> Działa analogicznie do `.copy_to()`, ale po udanym skopiowaniu fizycznie usuwa oryginalne obiekty z ich źródłowych lokalizacji. Obowiązują te same zasady obsługi błędów (`IOError`).
+* `.delete(bool permanent = false)` -> Domyślnie przenosi wszystkie elementy zbioru do systemowego kosza. Jeśli flaga `permanent == true`, elementy zostaną bezpowrotnie usunięte z dysku. W przypadku braku uprawnień do usunięcia konkretnego pliku ze zbioru, interpreter zgłasza błąd (`IOError`).
+
+**Uwaga:** W przeciwieństwie do metod filtrujących czy sortujących (które zwracają zmodyfikowany obiekt zbioru), metody operacyjne wykonują wyłącznie fizyczne akcje na dysku i **nie zwracają żadnej wartości**. Próba przypisania ich wyniku do zmiennej (np. `result = pliki.delete();`) zostanie zablokowana przez analizator semantyczny.
+
+#### 5.4. Metody obiektów File i Directory
+
+Obiekty w języku Loon są wirtualnymi reprezentacjami ścieżek, które **nie muszą fizycznie istnieć w momencie ich tworzenia**. Odczyt ich właściwości (np. `.size`, `.path`) operuje wyłącznie na wirtualnym modelu w pamięci interpretera (właściwości rozmiaru dla nieistniejących plików zwrócą `0`). Umożliwia to projektowanie i operowanie na strukturach plików całkowicie w pamięci RAM, zanim zostaną one zmaterializowane.
+
+Wywołanie poniższych metod operacyjnych (np. `.create()`, `.delete()`) wymusza jednak fizyczną interakcję z systemem plików. Jeśli metoda wymaga istnienia pliku (np. usunięcie), a plik nie istnieje (bądź został zmodyfikowany przez zewnętrzny proces), system operacyjny odrzuci to żądanie, a interpreter natychmiastowo wygeneruje błąd czasu wykonania `IOError`.
+
+**Metody obiektu `Directory`:**
+* `.up()` -> Zwraca nowy obiekt `Directory` reprezentujący fizyczny katalog nadrzędny. Wywołanie tej metody na logicznym katalogu głównym systemu plików (np. `/`) z racji braku rodzica powoduje natychmiastowe zgłoszenie błędu (`ValueError`).
+* `.down(string child_name)` -> Zwraca nowy obiekt `Directory` reprezentujący podkatalog o podanej nazwie wewnątrz bieżącego katalogu.
+    * Argument `child_name` musi być samą nazwą folderu. Jeśli zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd (`ValueError`).
+    * Obowiązują tu te same zasady co w głównym konstruktorze: nowy obiekt może wskazywać na nieistniejący fizycznie katalog, ale jeśli byt pod nową ścieżką istnieje i jest plikiem, interpreter zgłosi błąd (`IOError`).
+
+**Metody wspólne dla `File` oraz `Directory`:**
+* `.exists()` -> aktywnie odpytuje system operacyjny, czy fizyczny plik lub katalog znajdujący się pod zapisaną ścieżką istnieje na dysku w momencie wywołania tej metody. Zwraca `true`, jeśli istnieje, lub `false`, jeśli został usunięty/przeniesiony.
+* `.create()` -> tworzy fizyczny byt na dysku na podstawie ścieżki zapisanej w obiekcie:
+    * Dla **`Directory`**: tworzy nowy, pusty folder (wraz ze wszystkimi brakującymi folderami nadrzędnymi, odpowiednik `mkdir -p`).
+    * Dla **`File`**: tworzy nowy, pusty plik. Jeśli foldery nadrzędne w ścieżce nie istnieją, również zostaną automatycznie utworzone.
+    * Jeśli jakikolwiek plik lub folder pod wskazaną ścieżką już istnieje w momencie wywołania tej metody, interpreter natychmiast zgłasza błąd `IOError` w celu ochrony przed przypadkowym nadpisaniem lub wyzerowaniem istniejących danych.
+* `.copy_to(string destination_path)` -> kopiuje element do wskazanego folderu docelowego. Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
+* `.move_to(string destination_path)` -> przenosi element do wskazanego folderu docelowego. Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
+* `.rename(string new_name)` -> Zmienia nazwę pliku lub katalogu na nową nazwę `new_name` (przyjmuje wyłącznie nową nazwę bazową z rozszerzeniem, bez ścieżki nadrzędnej). 
+    * Jeśli `new_name` zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd **`ValueError`**.
+    * W celu ochrony przed przypadkową utratą danych, jeśli w danym katalogu istnieje już fizyczny plik lub folder o nazwie `new_name`, interpreter przerywa operację i zgłasza błąd `IOError`.
+* `.delete(bool permanent = false)` -> domyślnie przenosi element do kosza. Flaga `permanent == true` usuwa dane trwale. W przypadku obiektu `Directory`, operacja usuwania zawsze jest rekurencyjna (katalog usuwany jest wraz z całą swoją zawartością).
+
+**Uwaga:** Należy pamiętać, że standardowe systemy plików POSIX nie wspierają transakcyjności dla operacji masowych. Z tego powodu funkcje operujące na zbiorach (`Fileset`) oraz operacje rekurencyjne na folderach (`Directory`) wykonują się sekwencyjnie i **nie są atomowe**. Jeśli operacja (np. kopiowanie) powiedzie się dla pierwszych 50 plików, a przy 51. wystąpi błąd (np. brak miejsca na dysku), interpreter natychmiast przerwie dalsze działanie i zgłosi błąd `IOError`. Pliki, które zostały już pomyślnie przetworzone przed wystąpieniem błędu, pozostaną w swoim nowym stanie.
+
+---
+
+### 6. Instrukcje sterujące
+
+#### 6.1. Instrukcja warunkowa `if`
+Pozwala na warunkowe wykonanie bloku kodu. Obsługuje również bloki `elif` dla alternatywnych warunków oraz blok `else` dla przypadku domyślnego.
+
+* *Przykład (if / else):*
+    ```
+    pdfs = Fileset("/home/user/documents").where(ext == ".pdf");
+    
+    # Niejawne rzutowanie Fileset na bool (sprawdzenie czy zbiór nie jest pusty)
+    if (pdfs) {
+        print("Znaleziono raporty. Kopiowanie...");
+        pdfs.copy_to("/mnt/backup/documents");
+    } else {
+        print("Brak raportów w folderze.");
+    }
+    ```
+* *Przykład (if / elif / else):*
+    ```
+    logs = Fileset("/var/log");
+    log_count = logs.count;
+    
+    if (log_count > 1000) {
+        print("Krytycznie przekroczono limit logów!");
+        # ...
+    } elif (log_count > 500) {
+        print("Ostrzeżenie: Zbliżasz się do limitu logów.");
+    } else {
+        print("Liczba logów w normie.");
+    }
+    ```
+
+#### 6.2. Pętla `while`
+Wykonuje blok kodu tak długo, jak długo podany warunek ewaluuje do `true`.
+* *Przykład:*
+    ```
+    temp_files = Fileset("/tmp");
+    valid_input = false;
+    
+    while (!valid_input) {
+        answer = input("Znaleziono pliki tymczasowe. Usunąć? (tak/nie): ");
+        
+        if (answer == "tak") {
+            temp_files.delete();
+            print("Pliki zostały usunięte.");
+            valid_input = true;
+        } elif (answer == "nie") {
+            print("Operacja została anulowana.");
+            valid_input = true;
+        } else {
+            print("Nierozpoznana komenda. Wpisz 'tak' lub 'nie'.");
+        }
+    }
+    ```
+
+#### 6.3. Pętla `foreach`
+Dedykowana pętla do bezpiecznego iterowania po wszystkich obiektach znajdujących się wewnątrz zbioru `Fileset`. Zmienna iterująca tworzona jest automatycznie i jest widoczna wyłącznie wewnątrz bloku pętli. Aby uniknąć przysłonięcia, identyfikator zmiennej iterującej musi być unikalny w stosunku do zmiennych zadeklarowanych w zewnętrznym zasięgu.
+
+Ponieważ zbiór `Fileset` może zawierać zarówno pliki, jak i katalogi, Analizator Semantyczny domyślnie traktuje zmienną iterującą jako **typ mieszany**, pozwalając na dostęp wyłącznie do współdzielonych właściwości (np. `.name`, `.path`).
+
+Aby bezpiecznie odwołać się do specyficznych właściwości (np. `.size` dla pliku), język oferuje dwa podejścia:
+1. **Filtrowanie zbioru przed pętlą:** Użycie metody `.filter_files()` gwarantuje kompilatorowi, że zbiór zawiera tylko pliki.
+2. **Smart Casting wewnątrz pętli:** Język wspiera operator `is`. Jeśli programista użyje wewnątrz pętli instrukcji warunkowej sprawdzającej typ (np. `if (element is File)`), Analizator Semantyczny w locie "zawęzi" typ tej zmiennej wyłącznie dla bloku kodu wewnątrz tego warunku, odblokowując dostęp do specyficznych właściwości.
+
+* *Przykład:*
+    ```
+    elementy = Fileset("/home/user/data");
+    
+    foreach item in elementy {
+        print("Przetwarzam: ", item.name); # Dostępne zawsze
+        
+        if (item is File) {
+            # Wewnątrz tego bloku kompilator wie, że 'item' to na pewno File
+            print("Rozmiar pliku: ", item.size, " bajtów"); 
+        } 
+        elif (item is Directory) {
+            print("To jest podkatalog!");
+        }
+    }
+    ```
+
+#### 6.4. Instrukcje skoku
+Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu wewnątrz pętli `while` oraz `foreach`. Próba użycia tych słów kluczowych poza ciałem pętli zostanie natychmiast wyłapana przez analizator semantyczny jako błąd.
+
+* **`break`**: Natychmiast przerywa działanie całej (najbardziej zagnieżdżonej) pętli. Wykonywanie programu jest wznawiane od pierwszej instrukcji znajdującej się bezpośrednio za blokiem pętli.
+    * *Przykład:*
+        ```
+        project_files = Fileset("/home/user/project", -1).filter_files();
+        requires_cleanup = false;
+        
+        foreach file in project_files {
+            if (file.ext == ".tmp" or file.ext == ".bak") {
+                requires_cleanup = true;
+                break;
+            }
+        }
+        
+        if (requires_cleanup) {
+            print("Wykryto pliki śmieci w projekcie. Wymagane czyszczenie.");
+        }
+        ```
+
+* **`continue`**: Przerywa jedynie bieżącą iterację pętli i natychmiast wymusza przejście do następnej iteracji. W przypadku pętli `while` następuje ponowna ewaluacja warunku, a w pętli `foreach` - pobranie kolejnego elementu ze zbioru.
+    * *Przykład:*
+        ```
+        logs = Fileset("/var/log").filter_files();
+        
+        foreach log in logs {
+            if (log.size == 0) {
+                continue;
+            }
+            
+            print("Przetwarzanie logu: ", log.name, " o rozmiarze ", log.size, " bajtów.");
+            # ... 
+        }
+        ```
+
+#### 6.5. Blok `try/catch`
+Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania (np. wygenerowanych podczas operacji dyskowych) bez przerywania działania całego skryptu. 
+
+* Jeśli wewnątrz bloku `try` wystąpi błąd, wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do odpowiedniego bloku `catch`. 
+* Język obsługuje wielokrotne bloki `catch` z filtrowaniem błędu. Programista może zawęzić blok do konkretnego kodu błędu używając składni `catch (error == ErrorCode)`. 
+* Filtrowanie to opiera się na niejawnej konwersji operatora `==` - przyrównanie obiektu `Error` do literału wyliczeniowego automatycznie sprawdza właściwość `.code` (zgodnie z tabelą operatorów). Dzięki temu zmienna wewnątrz bloku pozostaje nienaruszonym, pełnoprawnym obiektem typu `Error`, co pozwala na swobodny odczyt jej pozostałych atrybutów (np. `error.msg`, `error.source`).
+* Nazwa zmiennej przechwytującej wewnątrz nawiasów jest dowolna (np. `err`, `error`), jednak analizator semantyczny rygorystycznie wymaga, aby była ona **identyczna we wszystkich blokach `catch`** przypisanych do tego samego bloku `try`.
+* Ogólny blok `catch (error)` (bez operatora `==`) pełni rolę "fallbacku" dla wszystkich pozostałych, niewymienionych wcześniej błędów. Jeśli programista go używa, **musi** on znajdować się na samym końcu łańcucha bloków `catch`.
+* Interpreter automatycznie i niejawnie nada zadeklarowanej zmiennej typ `Error` oraz wstrzyknie do niej obiekt błędu. Zmienna ta jest widoczna tylko wewnątrz danego bloku `catch`.
+* Mechanizm przechwytuje **wyłącznie** błędy czasu wykonania. Błędy leksykalne, składniowe i semantyczne zawsze przerywają kompilację.
+
+* *Przykład:*
+    ```
+    try {
+        old_configs = Fileset("/etc/app/config");
+        old_configs.delete();
+        print("Pliki zostały pomyślnie przeniesione do kosza.");
+    } catch (err == PermissionError) {
+        print("Błąd: Brak uprawnień do operacji na plikach.");
+        print("Źródło awarii: ", err.source);
+    } catch (err == IOError) {
+        print("Błąd: Folder nie istnieje lub został zablokowany.");
+    } catch (err) {
+        print("Wystąpił nieoczekiwany błąd [" + err.code as string + "]: ", err.msg);
+    }
+    ```
+
+---
+
+### 7. Obsługa błędów
+
+Proces analizy i wykonywania skryptu w języku został podzielony na fazy. Język stosuje strategię **akumulacji błędów** na etapach przed uruchomieniem programu, co pozwala na zwrócenie programiście listy kilku błędów w jednym przebiegu analizatora.
+
+* **Fazy analizy (Leksykalna, Składniowa, Semantyczna):** W przypadku napotkania błędu na tych etapach, interpreter loguje go, pomija kod do najbliższego bezpiecznego tokenu, np. klamry lub średnika, a następnie kontynuuje sprawdzanie reszty pliku. Aby uniknąć kaskadowego zalewu fałszywych błędów wynikających z jednej usterki, interpreter przerywa analizę po napotkaniu **10 błędów**. Skrypt, w którym wykryto choć jeden błąd w tych fazach, nie przejdzie do fazy wykonania.
+* **Faza wykonania:** Podczas fizycznego wykonywania skryptu każdy nieobsłużony przez blok `try/catch` błąd natychmiastowo i bezwarunkowo przerywa działanie programu, aby uniknąć nieprzewidywalnego zachowania systemu plików.
+
+Komunikaty o błędach zgłaszane przez interpreter na standardowe wyjście (stderr) są ustandaryzowane i zawsze wskazują dokładną lokalizację problemu.
+
+#### 7.1. Błędy leksykalne
+Wykrywane przez Lexer, gdy ciąg znaków nie pasuje do żadnego zdefiniowanego tokenu.
+* *Przykład błędu:* Niezamknięty cudzysłów.
+* *Przykładowy komunikat:* `[Lexical Error] Line 12, Column 15: Unclosed string literal.`
+
+#### 7.2. Błędy składniowe
+Wykrywane przez Parser, gdy ułożenie tokenów narusza gramatykę EBNF języka.
+* *Przykład błędu:* Brakujący nawias zamykający w instrukcji `if` lub brak średnika.
+* *Przykładowy komunikat:* `[Syntax Error] Line 4, Column 30: Expected ')', but found '{'.`
+
+#### 7.3. Błędy semantyczne
+Wykrywane podczas analizy drzewa składniowego (AST). Składnia jest poprawna, ale kod narusza zasady logiki i bezpieczeństwa języka.
+* *Przykłady błędów:* Niezgodność typów w wyrażeniach arytmetycznych, próba nadpisania wbudowanego identyfikatora, zduplikowanie nazwy składowej lub wartości liczbowej w typie wyliczeniowym, redefinicja istniejącego typu, próba użycia instrukcji `break` poza pętlą, użycie nieistniejącego argumentu nazwanego w wywołaniu funkcji, czy próba sortowania zbioru po typie logicznym (`bool`).
+* *Przykładowe komunikaty:*
+  * `[Semantic Error] Line 22, Column 5: Type mismatch. Cannot apply operator '+' to types 'Fileset' and 'int'.`
+  * `[Semantic Error] Line 10, Column 1: Redefinition of type 'Status'.`
+  * `[Semantic Error] Line 4, Column 5: Duplicate value '0' in enum 'Color'.`
+  * `[Semantic Error] Line 5, Column 5: Duplicate member 'RED' in enum 'Color'.`
+  * `[Semantic Error] Line 8, Column 1: Redefinition of built-in identifier 'print'.`
+  * `[Semantic Error] Line 30, Column 9: 'break' statement must be inside a loop.`
+  * `[Semantic Error] Line 12, Column 15: Function 'scan_configs' takes no keyword argument 'timeout'.`
+  * `[Semantic Error] Line 45, Column 20: Invalid type for sorting. Cannot order by type 'bool'. Expected 'int', 'float', or 'string'.`
+
+#### 7.4. Błędy czasu wykonania
+Wykrywane w trakcie ewaluacji poprawnie skompilowanego drzewa AST. Są to jedyne błędy, które generują obiekt `Error` i mogą zostać przechwycone przez instrukcję `try/catch`. Jeśli wystąpią poza blokiem `try`, bezwarunkowo przerywają działanie programu.
+
+Język standaryzuje błędy czasu wykonania za pomocą 6 wbudowanych literałów wyliczeniowych, które pod spodem posiadają przypisane na sztywno kody systemowe:
+
+| Literał | Kod systemowy | Kiedy występuje? |
+| :--- | :---: | :--- |
+| `ValueError` | **`1`** | Błędy logiczne w argumentach: nieudane rzutowanie typu (np. `"abc" as int`), niedozwolone znaki w nazwie pliku (np. w metodzie `.rename()`), przekazanie ujemnej liczby do metody `.take()` lub wywołanie metody `.first()` na pustym zbiorze `Fileset`. |
+| `PermissionError` | **`2`** | Próba modyfikacji, usunięcia lub odczytu pliku/katalogu bez odpowiednich uprawnień systemu operacyjnego. |
+| `IOError` | **`3`** | Błędy interakcji z dyskiem: fizyczny brak podanej ścieżki, blokada pliku przez inny proces, modyfikacja dysku przez zewnętrzny proces w trakcie działania skryptu lub konflikt typów na dysku (np. użycie konstruktora `Directory()` na ścieżce będącej plikiem). |
+| `LimitExceeded` | **`4`** | Osiągnięcie maksymalnej głębokości rekurencji (domyślnie 1000) przy przechodzeniu po drzewie AST lub głębokich strukturach katalogów. |
+| `ArithmeticError` | **`5`** | Przepełnienie zakresu zmiennej (Overflow) lub matematyczna próba dzielenia przez zero. |
+| `UnknownError` | **`99`** | Pozostałe, niesklasyfikowane błędy. |
+
+*Przykładowe komunikaty:*
+* `[Runtime Error] Line 45: <Error [ArithmeticError]: Division by zero.>`
+* `[Runtime Error] Line 19: <Error [PermissionError]: Permission denied for '/root/config'.>`
+* `[Runtime Error] Line 52: <Error [ValueError]: Cannot call .first() on an empty Fileset.>`
+
+---
+
+### 8. Struktura programu, uruchomienie i wejście/wyjście
+
+* Cały kod wykonywalny (logika, przypisania zmiennych, pętle) musi znajdować się wewnątrz definicji funkcji. Język **nie dopuszcza** zmiennych globalnych. Jedynym dozwolonym wyjątkiem na poziomie pliku są deklaracje funkcji oraz globalne definicje typów wyliczeniowych. Język zabrania również tworzenia funkcji zagnieżdżonych.
+
+* Interpreter jest aplikacją konsolową. Aby wykonać logikę zawartą w skrypcie, użytkownik musi wywołać interpreter, wskazując plik źródłowy, nazwę funkcji (stanowiącą punkt wejścia) oraz ewentualne argumenty, które ta funkcja przyjmuje.
+
+*Format wywołania:*
+`python interpreter.py <plik.loon> <nazwa_funkcji> [argument1] [argument2] ...`
+
+*Przykłady uruchomienia:*
+* Uruchomienie funkcji `cleanup_logs` z argumentem ścieżki:
+  `python interpreter.py tasks.loon cleanup_logs "/var/log/app"`
+* Uruchomienie bezargumentowej funkcji `show_help`:
+  `python interpreter.py tasks.loon show_help`
+
+* Jeśli użytkownik uruchomi interpreter podając wyłącznie ścieżkę do pliku `.loon` (bez wskazania punktu wejścia), program nie wykona żadnego kodu. Zamiast tego przeanalizuje plik i wypisze na standardowe wyjście czytelną listę wszystkich dostępnych w skrypcie funkcji wraz z ich sygnaturami (typami przyjmowanych parametrów oraz typem zwracanym).
+
+*Format wywołania:* 
+`python interpreter.py <plik.loon>`
+  
+Oczekiwane wyjście (stdout):
+```text
+Functions defined in tasks.loon:
+- log_event(string msg, LogLevel level)
+- check_depth(int current) int
+- cleanup_logs(string path) bool
+```
+
+* Ze względu na specyfikę wiersza poleceń systemu operacyjnego, funkcje wywoływane bezpośrednio z konsoli mogą przyjmować wyłącznie argumenty wbudowanych typów prostych (`string`, `int`, `float`, `bool`). 
+Ponadto, mechanizm argumentów nazwanych **nie jest dostępny** z poziomu wiersza poleceń - wszystkie argumenty przekazywane przy uruchamianiu skryptu są mapowane na parametry funkcji ściśle pozycyjnie (kolejno od lewej do prawej).
+* Argumenty przekazane w konsoli jako tekst są automatycznie rzutowane przez interpreter na typy zgodne z sygnaturą wywoływanej funkcji (np. argument `"15"` zostanie rzutowany na `int`, jeśli funkcja takiego oczekuje).
+* Jeszcze przed uruchomieniem głównej logiki skryptu, interpreter waliduje parametry podane w konsoli. Operacja zostanie natychmiast przerwana, jeśli:
+  * Liczba podanych w konsoli argumentów nie zgadza się z ilością wymaganych parametrów pozycyjnych sygnatury wywoływanej funkcji (interpreter zgłosi błąd semantyczny).
+  * Użytkownik spróbuje wywołać jako punkt wejścia funkcję, która w swojej sygnaturze wymaga przyjęcia argumentu typu złożonego lub wyliczeniowego, np. `File`, `Directory`, `Fileset` lub `Error` (interpreter zgłosi błąd semantyczny).
+  * Rzutowanie tekstu z konsoli na wymagany typ prosty zakończy się niepowodzeniem, np. próba przekazania ciągu `"abc"` do parametru typu `int` (interpreter zgłosi błąd `ValueError`).
+
+---
+
+### 9. Formalna specyfikacja języka
+
+Specyfikacja gramatyki została podzielona na dwie warstwy: poziom leksyki oraz poziom składni. Do zapisu obydwu poziomów wykorzystano notację EBNF.
+
+#### 9.1. Poziom leksyki
+
+Poniższe produkcje definiują tokeny rozpoznawane przez analizator leksykalny. Białe znaki (spacje, tabulacje, znaki nowej linii) są przez lekser ignorowane, z wyjątkiem ich występowania wewnątrz ciągów tekstowych.
+
+```ebnf
+identifier      = "$" | ( letter, { letter | digit | "_" } ) ;
+
+int_literal     = "0" | (non_zero_digit, { digit }) ;
+float_literal   = int_literal, ".", digit, { digit } ;
+string_literal  = '"', { string_char }, '"' ;
+bool_literal    = "true" | "false" ;
+
+keyword         = "if" | "elif" | "else" | "while" | "foreach" | "in" 
+                | "break" | "continue" | "try" | "catch" 
+                | "return" | "and" | "or" | "as" | "is" ;
+
+type_keyword    = "int" | "float" | "bool" | "string" 
+                | "File" | "Directory" | "Fileset" | "Error" ;
+
+operator        = "+" | "-" | "*" | "/" | "==" | "!=" 
+                | "<" | "<=" | ">" | ">=" | "!" | "="
+                | "+=" | "-=" | "*=" | "/=" ;
+
+punctuation     = "(" | ")" | "{" | "}" | "," | ";" | "." ;
+
+comment         = "#", { ? any UTF-8 character except newline ? } ;
+
+string_char     = escape_char | ? any UTF-8 character except '"' and newline ? ;
+escape_char     = '\"' | '\\' | '\n' | '\t' ;
+
+digit           = "0" | non_zero_digit ;
+non_zero_digit  = "1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" ;
+letter          = "[a-z]" | "[A-Z]" ;
+```
+
+#### 9.2. Poziom składni
+
+Poniższe produkcje definiują gramatykę bezkontekstową języka, wykorzystywaną przez analizator składniowy do budowy drzewa AST.
+
+```
+program             = { global_declaration } ;
+global_declaration  = function_def | enum_def ;
+
+enum_def            = identifier, "{", enum_item, { ",", enum_item }, "}" ;
+enum_item           = identifier, [ "=", [ "-" ], int_literal ] ;
+
+type                = type_keyword | identifier ;
+
+function_def        = identifier, "(", parameters, ")", [ type ], block ;
+parameters          = [ required_list, [ ",", optional_list ] 
+                      | optional_list ] ;
+
+required_list       = required_param, { ",", required_param } ;
+optional_list       = optional_param, { ",", optional_param } ;
+
+required_param      = type, identifier ;
+optional_param      = type, identifier, "=", logic_or ;
+
+block               = "{", { statement }, "}" ;
+
+statement           = block
+                    | if_stmt
+                    | while_stmt
+                    | foreach_stmt
+                    | try_catch_stmt
+                    | return_stmt
+                    | break_stmt
+                    | continue_stmt
+                    | expression_stmt
+                    | enum_def ;
+
+if_stmt             = "if", "(", expression, ")", block, 
+                    { "elif", "(", expression, ")", block }, 
+                    [ "else", block ] ;
+                   
+while_stmt          = "while", "(", expression, ")", block ;
+
+foreach_stmt        = "foreach", identifier, "in", expression, block ;
+
+try_catch_stmt      = "try", block, catch_block, { catch_block } ;
+catch_block         = "catch", "(", identifier, [ "==", identifier ], ")", block ;
+
+return_stmt         = "return", [ expression ], ";" ;
+break_stmt          = "break", ";" ;
+continue_stmt       = "continue", ";" ;
+
+expression_stmt     = expression, ";" ;
+expression          = assignment ;
+
+assignment          = logic_or, [ ( "=", assignment ) | ( compound_op, logic_or ) ] ;
+compound_op         = "+=" | "-=" | "*=" | "/=" ;
+
+logic_or            = logic_and, { "or", logic_and } ;
+logic_and           = equality,  { "and", equality } ;
+equality            = relational, [ ("==" | "!="), relational ] ;
+relational          = additive,   [ ( ("<" | "<=" | ">" | ">="), additive ) | ( "is", type ) ] ;
+additive            = multiplicative, { ("+" | "-"), multiplicative } ;
+multiplicative      = unary, { ("*" | "/"), unary } ;
+unary               = { "-" | "!" }, cast ;
+cast                = postfix, { "as", type } ;
+
+postfix             = primary, [ "(", [ arguments ], ")" ], 
+                      { ".", identifier, [ "(", [ arguments ], ")" ] } ;
+
+primary             = literal
+                    | "(", expression, ")"
+                    | type_instantiation
+                    | identifier ;
+
+type_instantiation  = type_keyword, "(", [ arguments ], ")" ;
+
+arguments           = positional_list, [ ",", named_list ]
+                    | named_list ;
+
+positional_list     = logic_or, { ",", logic_or } ;
+named_list          = named_argument, { ",", named_argument } ;
+named_argument      = identifier, "=", logic_or ;
+
+literal             = int_literal 
+                    | float_literal 
+                    | bool_literal 
+                    | string_literal ;
+```            
+
+#### 9.3. Przykładowy skrypt
+
+```
+LogLevel {
+    INFO,           # domyślnie 0
+    CRITICAL        # domyślnie 1
+}
+
+log_event(string msg, LogLevel level = LogLevel.INFO) {
+    if (level == LogLevel.CRITICAL) {
+        print("[CRITICAL] ", msg);
+    } else {
+        print("[INFO] ", msg);
+    }
+}
+
+# Głównym zadaniem tej funkcji jest pokazanie, że rekurencja jest obsługiwana zgodnie 
+# z wymaganiami, jednak nie ma ona w tym wypadku za dużo sensu programistycznego
+check_depth(int current) int {
+    if (current <= 0) { return 0; }
+    return 1 + check_depth(current - 1);
+}
+
+cleanup_logs(string path) bool {
+    try {
+        logs = Fileset(path, 0);
+        
+        trash = logs.filter_files().where(ext == ".log" and size < 1024);
+        deleted_count = trash.count;
+        
+        trash.each($.delete());
+        
+        log_event("Oczyszczono " + deleted_count as string + " logów.", LogLevel.INFO);
+        return true;
+
+    } catch (err == IOError) {
+        log_event("Błąd dysku: " + err.msg, LogLevel.CRITICAL);
+        return false;
+    } catch (err == PermissionError) {
+        log_event("Brak uprawnień: " + err.msg, LogLevel.CRITICAL);
+        return false;
+    } catch (err) {
+        log_event("Inny błąd [" + err.code as string + "]: " + err.msg, LogLevel.CRITICAL);
+        return false;
+    }
+}
+```
+
+---
+
+### 10. Architektura i sposób realizacji
+
+Interpreter języka Loon został zaprojektowany w oparciu o architekturę potokową - kod przechodzi przez każdy kolejny moduł, co pozwala na oddzielenie jego analizy od fizycznego wykonania.
+
+1. **Czytnik strumienia (Stream Reader):** Odpowiada za dostarczanie lekserowi znaków UTF-8 wraz z ich pełną lokalizacją. Czytnik śledzi jednocześnie trzy parametry: indeks bezwzględny (offset od początku strumienia) oraz współrzędne czytelne dla człowieka (numer wiersza i kolumny). Implementuje mechanizm "lookahead", niezbędny do rozpoznawania operatorów złożonych.
+2. **Analizator leksykalny (Lexer):** Realizuje proces leniwej tokenizacji, wykorzystuje zasadę Maximal Munch. Produkuje obiekty klasy Token, które przechowują typ, wartość oraz precyzyjną lokalizację (linia/kolumna).
+3. **Analizator składniowy (Parser):** Przetwarza strumień tokenów zgodnie z gramatyką EBNF i buduje AST. Stosuje mechanizm akumulacji błędów, pozwalający na kontynuowanie analizy po napotkaniu usterki składniowej.
+4. **Analizator semantyczny:** Moduł weryfikujący "sens" programu przed jego uruchomieniem. Realizuje lokalną inferencję typów (oraz niejawnie nadaje typ `Error` zmiennym w blokach `catch`), sprawdza ich zgodność w wyrażeniach, weryfikuje poprawność zasięgów i obowiązkową inicjalizację zmiennych przed użyciem. Waliduje również reguły L-Value (np. blokada przypisań do wyników funkcji lub właściwości tylko do odczytu, takich jak `.size`) oraz chroni wbudowane identyfikatory (funkcje takie jak `print` czy globalne literały błędów, np. `IOError`) przed przypadkowym nadpisaniem. Weryfikuje poprawność typów definiowanych przez użytkownika (sprawdza, czy identyfikator podany jako typ zmiennej faktycznie istnieje w tablicy symboli jako typ wyliczeniowy) oraz dba o wewnętrzną spójność tych typów (blokuje duplikowanie kluczy i przypisywanych wartości liczbowych). Nadzoruje również poprawność niejawnego kontekstu metod strumieniowych, gwarantując m.in., że specjalny identyfikator referencyjny `$` występuje wyłącznie wewnątrz argumentów funkcji takich jak `.where()` czy `.each()`. Moduł ten realizuje również mechanizm Smart Castingu, pozwalając na bezpieczny dostęp do specyficznych właściwości obiektu, jeśli został on wcześniej sprawdzony za pomocą operatora `is` w instrukcji warunkowej. Weryfikuje również architekturę bloków `try/catch`: upewnia się, że ogólny blok `catch` (bez filtrowania błędu) zawsze znajduje się na samym końcu łańcucha (zapobiegając powstawaniu martwego kodu), oraz wymusza użycie identycznej nazwy dla zmiennej przechwytującej we wszystkich blokach danego łańcucha.
+5. **Interpreter:** Odpowiada za fizyczne wykonanie skryptu. Przechodzi po węzłach wygenerowanego drzewa AST, wykorzystując wzorzec projektowy Visitor. Wykonywanie rozpoczyna od węzła funkcji wskazanej przez użytkownika jako punkt wejścia. W trakcie ewaluacji wyrażeń strumieniowych na zbiorach `Fileset` (opartych pod spodem o strukturę Tree Set), Visitor dynamicznie zarządza niejawnym zasięgiem - na ułamek sekundy, w trakcie trwania iteracji, wstrzykuje właściwości analizowanego pliku oraz symbol `$` do lokalnej tablicy symboli, a następnie je usuwa. Interpreter realizuje ostateczną logikę operacji i bezpośrednio odpytuje system operacyjny.
+
+---
+
+### 11. Struktury danych i formy pośrednie
+
+W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następujące struktury danych:
+
+1. **Abstrakcyjne Drzewo Składniowe (AST):** Kluczowa struktura danych reprezentująca hierarchiczną strukturę skryptu. Parser zamienia liniowy strumień tokenów na drzewo, w którym każdy węzeł odpowiada konkretnemu elementowi składniowemu - np. instrukcji sterującej (pętla, warunek), definicji funkcji czy złożonemu wyrażeniu logiczno-arytmetycznemu.
+2. **Tablica Symboli:** Struktura oparta na stosie słowników (Hash Maps). Przechowuje informacje o zadeklarowanych zmiennych, typach wyliczeniowych i funkcjach w danym zasięgu. Pozwala na szybkie wyszukiwanie wartości oraz prawidłowe rozwiązywanie zasięgów. Wykorzystywana również do tymczasowego wstrzykiwania niejawnego kontekstu podczas operacji strumieniowych.
+3. **Token:** Podstawowa struktura leksykalna. Przechowuje typ jednostki (np. `KEYWORD`), jej wartość tekstową oraz trzy parametry lokalizacji (offset, linia, kolumna), co umożliwia precyzyjne wskazywanie miejsca błędu.
+4. **Zbiory Fileset:** Wewnętrznie implementowane jako zbiory uporządkowane (oparte na drzewach poszukiwań binarnych), w których kluczem sortującym jest absolutna ścieżka pliku (`.path`). Gwarantuje to unikalność plików w kolekcji, wysoką wydajność operacji mnogościowych (suma, różnica) oraz zawsze deterministyczny, alfabetyczny porządek iteracji.
+5. **Obiekty File i Directory:** Wewnętrznie implementowane jako lekkie, niemutowalne struktury danych (snapshoty). Przechowują wyłącznie zwalidowaną ścieżkę absolutną oraz zbuforowane metadane z momentu utworzenia (np. rozmiar w bajtach). Obiekty te celowo nie utrzymują aktywnych deskryptorów w systemie operacyjnym, co całkowicie eliminuje problem wycieków zasobów (File Descriptor Leaks).
+6. **Obiekty Error i Wartości Wyliczeniowe:** Wewnętrznie implementowane jako lekkie, niemutowalne struktury. Wartości wyliczeniowe przechowują bezpośrednie mapowanie na indeksy liczbowe (`int`), co pozwala na błyskawiczne operacje logiczne i rzutowanie. Obiekt `Error` agreguje w sobie kod błędu (referencję do wartości wyliczeniowej), tekstowy komunikat oraz informację o źródle awarii, stanowiąc zunifikowany nośnik informacji w blokach `try/catch`.
+
+---
+
+### 12. Sposób testowania
+
+1. **Testy jednostkowe:** 
+   * Testowanie Lexera pod kątem poprawnego dzielenia trudnych ciągów znaków na tokeny oraz prawidłowej identyfikacji symbolu `$`.
+   * Testowanie poprawnego budowania drzewa AST przez Parser w oparciu o reguły EBNF.
+   * Weryfikacja analizatora semantycznego: działanie lokalnej inferencji typów, rozwiązywanie zasięgów zmiennych, weryfikacja poprawności typów wyliczeniowych (unikalność kluczy i wartości, ochrona przed redefinicją), walidacja reguł L-value, ochrona wbudowanych identyfikatorów (wbudowanych funkcji i systemowych kodów błędów) przed nadpisaniem, weryfikacja architektury bloków `try/catch` (kolejność bloków i spójność nazw zmiennych przechwytujących), oraz testowanie mechanizmu Smart Castingu (poprawne zawężanie typów wewnątrz instrukcji warunkowych z użyciem operatora `is`).
+   * Testowanie mechanizmu niejawnego kontekstu: weryfikacja poprawnego wstrzykiwania i usuwania zmiennych właściwości oraz symbolu referencyjnego `$` podczas ewaluacji wyrażeń strumieniowych (np. `.where()`).
+   * Izolowane testy operacji na zbiorach uporządkowanych `Fileset` oraz testy walidacji konfliktów dyskowych w konstruktorach `File` i `Directory`.
+2. **Testy negatywne:** 
+   * Przygotowanie bazy błędnych skryptów (niepoprawne typy, zduplikowane klucze/wartości w typach wyliczeniowych, brak klamer, wywołania nieistniejących funkcji, sortowanie po typie `bool`, błędna kolejność bloków `catch` powodująca martwy kod) w celu weryfikacji komunikatów o błędach i mechanizmu akumulacji błędów.
+   * Weryfikacja walidacji parametrów wejściowych - symulacja wywoływania skryptu z konsoli z błędną liczbą argumentów lub niewłaściwymi typami (np. próba rzutowania tekstu na `int`).
+3. **Testy integracyjne:** 
+   * Porównywanie stanu fizycznego katalogów i plików przed i po uruchomieniu skryptu (weryfikacja działania metod operacyjnych terminalnych, takich jak `.delete()` czy `.copy_to()`).
+   * Weryfikacja obsługi błędów czasu wykonania: celowa symulacja trudnych warunków (braku uprawnień, braku miejsca na dysku, modyfikacji plików przez proces zewnętrzny) w celu sprawdzenia, czy interpreter bezwarunkowo przerywa działanie, lub czy blok `try/catch` poprawnie przechwytuje obiekt `Error` z odpowiednim kodem wyliczeniowym (np. `IOError`) oraz czy sterowanie trafia do właściwego, przefiltrowanego bloku `catch`.
+   
