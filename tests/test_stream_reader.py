@@ -1,7 +1,7 @@
 import unittest
 import os
 import tempfile
-from stream_reader import StreamReader, ETX
+from lexer.stream_reader import StreamReader, ETX
 
 class TestStreamReader(unittest.TestCase):
     

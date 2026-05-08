@@ -38,8 +38,9 @@ Język operuje na 9 podstawowych typach danych:
    * Próba przypisania wartości przekraczającej ten zakres lub wynik operacji arytmetycznej przekraczający ten zakres skutkuje zgłoszeniem błędu czasu wykonania (`ArithmeticError`) i przerwaniem wykonywania programu.
 
 2. **`float`** 
-   * Reprezentuje 64-bitową liczbę zmiennoprzecinkową podwójnej precyzji (zgodnie ze standardem IEEE 754, zakres od ok. `±2.23e-308` do `±1.80e+308`). 
-   * Próba przypisania wartości przekraczającej ten zakres lub wynik operacji arytmetycznej przekraczający dopuszczalny zakres skutkuje zgłoszeniem błędu czasu wykonania (`ArithmeticError`) i przerwaniem wykonywania programu. 
+   * Reprezentuje 64-bitową liczbę zmiennoprzecinkową
+   * Literał liczbowy w kodzie może zawierać maksymalnie 15 cyfr znaczących. Przekroczenie tego limitu powoduje błąd leksykalny.
+   * Wartości przekraczające dopuszczalny zakres zmiennoprzecinkowy w trakcie obliczeń generują błąd czasu wykonania (`ArithmeticError`).
    * **Rzutowanie niejawne:** Język dopuszcza bezpieczną promocję typu `int` na `float` w wyrażeniach arytmetycznych (np. dodanie `int + float` zwróci `float`).
 
 3. **`bool`** 

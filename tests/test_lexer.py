@@ -1,8 +1,7 @@
 import unittest
-from tokens import TokenType
-from lexer import Lexer
-from stream_reader import StreamReader
-
+from lexer.tokens import TokenType
+from lexer.lexer import Lexer
+from lexer.stream_reader import StreamReader
 
 class TestLexer(unittest.TestCase):
     def assert_next_token(self, lexer: Lexer, expected_type: TokenType, expected_value=None):

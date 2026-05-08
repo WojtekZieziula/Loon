@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 
 @dataclass
-class InterpreterConfig:
+class LexerConfig:
     max_identifier_length: int = 255
     max_int_value: int = 9223372036854775808
     max_significant_digits: int = 15
