@@ -7,3 +7,7 @@ class LexerConfig:
     max_significant_digits: int = 15
     max_string_length: int = 4096
     max_comment_length: int = 4096
+
+@dataclass
+class ParserConfig:
+    max_errors: int = 10
