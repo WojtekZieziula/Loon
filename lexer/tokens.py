@@ -140,6 +140,13 @@ OPERATORS = {
 }
 
 
+VALID_TYPE_TOKENS = {
+    TokenType.INT, TokenType.FLOAT, TokenType.BOOL, TokenType.STRING, 
+    TokenType.FILE, TokenType.DIRECTORY, TokenType.FILESET, TokenType.ERROR,
+    TokenType.IDENTIFIER
+}
+
+
 @dataclass
 class Token:
     type: TokenType
