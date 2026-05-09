@@ -714,7 +714,7 @@ bool_literal    = "true" | "false" ;
 
 keyword         = "if" | "elif" | "else" | "while" | "foreach" | "in" 
                 | "break" | "continue" | "try" | "catch" 
-                | "return" | "and" | "or" | "as" | "is" ;
+                | "return" | "and" | "or" | "as" | "is" | "enum";
 
 type_keyword    = "int" | "float" | "bool" | "string" 
                 | "File" | "Directory" | "Fileset" | "Error" ;
@@ -741,12 +741,12 @@ Poniższe produkcje definiują gramatykę bezkontekstową języka, wykorzystywan
 
 ```
 program             = { global_declaration } ;
-global_declaration  = identifier, ( function_tail | enum_tail ) ;
+global_declaration  = enum_def | function_def ;
 
-enum_tail           = "{", enum_item, { ",", enum_item }, "}" ;
+enum_def            = "enum", identifier, "{", enum_item, { ",", enum_item }, "}" ;
 enum_item           = identifier, [ "=", [ "-" ], int_literal ] ;
 
-function_tail       = "(", [ parameters ], ")", [ type ], block ;
+function_def        = identifier, "(", [ parameters ], ")", [ type ], block ;
 parameters          = parameter, { ",", parameter } ;
 parameter           = type, identifier, [ "=", expression ] ;
 
@@ -783,8 +783,8 @@ continue_stmt       = "continue", ";" ;
 expression_stmt     = expression, ";" ;
 expression          = assignment ;
 
-assignment          = logic_or, [ ( "=", assignment ) | ( compound_op, logic_or ) ] ;
-compound_op         = "+=" | "-=" | "*=" | "/=" ;
+assignment_op       = "=" | "+=" | "-=" | "*=" | "/=" ;
+assignment          = logic_or, [ assignment_op, logic_or ] ;
 
 logic_or            = logic_and, { "or", logic_and } ;
 logic_and           = equality,  { "and", equality } ;
@@ -805,12 +805,7 @@ primary             = literal
 
 type_instantiation  = type_keyword, "(", [ arguments ], ")" ;
 
-arguments           = positional_list, [ ",", named_list ]
-                    | named_list ;
-
-positional_list     = logic_or, { ",", logic_or } ;
-named_list          = named_argument, { ",", named_argument } ;
-named_argument      = identifier, "=", logic_or ;
+arguments           = expression, { ",", expression } ;
 
 literal             = int_literal 
                     | float_literal 
