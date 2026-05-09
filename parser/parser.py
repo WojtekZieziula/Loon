@@ -1,7 +1,7 @@
 from lexer.lexer import Lexer
-from lexer.tokens import Token, TokenType
+from lexer.tokens import Token, TokenType, VALID_TYPE_TOKENS
 from parser.error_handler import ErrorHandler
-from parser.document_tree import *
+from parser.syntax_tree import *
 
 
 class Parser:
@@ -114,12 +114,72 @@ class Parser:
             body=body
         )
 
-    def _try_parse_parameters():
+    def _try_parse_parameters(self) -> List[Parameter]:
         """parameters = parameter, { ",", parameter } ;"""
+        parameters = []
+
+        first_param = self._try_parse_single_parameter()
+        if not first_param:
+            return parameters
+        
+        parameters.append(first_param)
+
+        while self._current_token.type == TokenType.COMMA:
+            self.next_token()
+
+            next_param = self._try_parse_single_parameter()
+            if not next_param:
+                self._error_handler.report_syntax_error(self._current_token, "Expected parameter after ','.")
+                raise Exception("Invalid parameter list structure.")
+                
+            parameters.append(next_param)
+
+        return parameters
+
+    def _try_parse_single_parameter(self) -> Parameter | None:
+        """parameter = type, identifier, [ "=", expression ] ;"""
+        start_pos = self._get_pos()
+
+        param_type = self._try_parse_type()
+        if not param_type:
+            return None
+        
+        if self._current_token.type != TokenType.IDENTIFIER:
+            self._error_handler.report_syntax_error(self._current_token, "Expected parameter name.")
+            raise Exception("Invalid parameter name.")
+        
+        param_name = self._current_token.value
+        self.next_token()
+
+        default_val = None
+        if self._current_token.type == TokenType.ASSIGN:
+            self.next_token()
+            
+            default_val = self._try_parse_expression()
+            
+            if default_val is None:
+                self._error_handler.report_syntax_error(self._current_token, "Expected expression after '='.")
+                raise Exception("Missing default value expression.")
+
+        return Parameter(
+            position=start_pos,
+            type_name=param_type,
+            name=param_name,
+            default_value=default_val
+        )
+
+    def _try_parse_type(self) -> str | None:
+        """type = type_keyword | identifier ;"""
+        if self._current_token.type in VALID_TYPE_TOKENS:
+            type_name = self._current_token.value
+            self.next_token()
+            return type_name
+        
+        return None
+
+    def _try_parse_expression(self):
         pass
 
-    def _try_parse_type():
-        pass
 
     # def _try_parse_statement(self) -> Statement | None:
     #     statement_readers = (
