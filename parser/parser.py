@@ -247,7 +247,7 @@ class Parser:
         statement = self._try_parse_statement()
         while statement:
             statements.append(statement)
-            statement = self._try_parse_statement
+            statement = self._try_parse_statement()
 
         self._must_be(TokenType.RBRACE, "Expected '}' at the end of block.")
 
@@ -390,24 +390,122 @@ class Parser:
             body=body
         )
 
-    def _try_parse_try_catch_stmt(self):
-        pass
+    def _try_parse_try_catch_stmt(self) -> TryCatchStatement | None:
+        """try_catch_stmt = "try", block, catch_block, { catch_block } ;"""
+        if self._current_token.type != TokenType.TRY:
+            return None
+            
+        start_pos = self._get_pos()
+        self.next_token() # 'try'
+        
+        try_block = self._try_parse_block()
+        if not try_block:
+            self._report_error("Expected block '{ ... }' after 'try' keyword.")
+            
+        first_catch = self._try_parse_catch_block()
+        if not first_catch:
+            self._report_error("Expected at least one 'catch' block after 'try' block.")
+            
+        catch_blocks = [first_catch]
+        
+        next_catch = self._try_parse_catch_block()
+        while next_catch:
+            catch_blocks.append(next_catch)
+            next_catch = self._try_parse_catch_block()
+                
+        return TryCatchStatement(
+            position=start_pos,
+            try_block=try_block,
+            catch_blocks=catch_blocks
+        )
 
-    def _try_parse_return_stmt(self):
-        pass
+    def _try_parse_catch_block(self) -> CatchBlock | None:
+        """catch_block = "catch", "(", identifier, [ "==", identifier ], ")", block ;"""
+        if self._current_token.type != TokenType.CATCH:
+            return None
+            
+        start_pos = self._get_pos()
+        self.next_token() # 'catch'
+        # '('
+        self._must_be(TokenType.LPAREN, "Expected '(' after 'catch'.")
+        # identifier
+        error_name = self._must_be(TokenType.IDENTIFIER, "Expected error variable name inside 'catch' condition.")
+        # [ "==", identifier ]
+        error_alias = None
+        if self._current_token.type == TokenType.EQ: 
+            self.next_token() # '=='
+            error_alias = self._must_be(TokenType.IDENTIFIER, "Expected error type identifier after '=='.")
+        # ')'
+        self._must_be(TokenType.RPAREN, "Expected ')' after 'catch' condition.")
+        
+        # block
+        body = self._try_parse_block()
+        if not body:
+            self._report_error("Expected block '{ ... }' after 'catch' condition.")
+            
+        return CatchBlock(
+            position=start_pos,
+            error_name=error_name,
+            error_alias=error_alias,
+            body=body
+        )
 
-    def _try_parse_break_stmt(self):
-        pass
+    def _try_parse_return_stmt(self) -> ReturnStatement | None:
+        """return_stmt = "return", [ expression ], ";" ;"""
+        
+        if self._current_token.type != TokenType.RETURN:
+            return None
+            
+        start_pos = self._get_pos()
+        self.next_token() # 'return'
+        expr = self._try_parse_expression() 
+        self._must_be(TokenType.SEMICOLON, "Expected ';' after return statement.")
+        
+        return ReturnStatement(
+            position=start_pos, 
+            expression=expr
+        )
 
-    def _try_parse_continue_stmt(self):
-        pass
+    def _try_parse_break_stmt(self) -> BreakStatement | None:
+        """break_stmt = "break", ";" ;"""
+        
+        if self._current_token.type != TokenType.BREAK:
+            return None
+            
+        start_pos = self._get_pos()
+        self.next_token() # 'break'
+        self._must_be(TokenType.SEMICOLON, "Expected ';' after 'break' statement.")
+        
+        return BreakStatement(position=start_pos)
 
-    def _try_parse_expression_stmt(self):
-        pass
+    def _try_parse_continue_stmt(self) -> ContinueStatement | None:
+        """continue_stmt = "continue", ";" ;"""
+        
+        if self._current_token.type != TokenType.CONTINUE:
+            return None
+            
+        start_pos = self._get_pos()
+        self.next_token() # 'continue'
+        self._must_be(TokenType.SEMICOLON, "Expected ';' after 'continue' statement.") # ';'
+        
+        return ContinueStatement(position=start_pos)
+
+    def _try_parse_expression_stmt(self) -> ExpressionStatement | None:
+        """expression_stmt = expression, ";" ;"""
+        start_pos = self._get_pos()
+        expr = self._try_parse_expression()
+
+        if not expr:
+            return None            
+        self._must_be(TokenType.SEMICOLON, "Expected ';' after expression.")
+
+        return ExpressionStatement(
+            position=start_pos,
+            expression=expr
+        )
 
     def _try_parse_expression(self):
         pass
-
 
     # def _try_parse_block(self):
     #     if self._current_token.type != TokenType.LBRACE:
