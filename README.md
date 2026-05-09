@@ -1,6 +1,6 @@
 ### Wstęp
 
-**Loon** jest skryptowym językiem programowania zaprojektowanym w celu ułatwienia i automatyzacji zadań związanych z zarządzaniem fizycznym systemem plików i katalogów. Łączy on uniwersalność klasycznych konstrukcji programistycznych z niestandardowymi typami danych, dedykowanymi stricte do operacji dyskowych. Dzięki rygorystycznemu systemowi typów oraz traktowaniu danych jako niemutowalnych zbiorów, język ten uodparnia skrypty na typowe błędy spotykane w klasycznych językach powłoki, takie jak użycie niezainicjowanych zmiennych czy kontynuowanie pracy programu pomimo awarii kluczowych operacji. W rezultacie programista otrzymuje narzędzie, które pozwala zarządzać strukturą plików w sposób zwięzły, czytelny i w pełni kontrolowany.
+**Loon** jest skryptowym językiem programowania zaprojektowanym w celu ułatwienia i automatyzacji zadań związanych z zarządzaniem fizycznym systemem plików i katalogów. Łączy on uniwersalność klasycznych konstrukcji programistycznych z niestandardowymi typami danych, dedykowanymi stricte do operacji dyskowych. Dzięki rygorystycznemu systemowi typów oraz traktowaniu danych jako niemutowalnych zbiorów, język ten uodparnia skrypty na typowe błędy spotykane w klasycznych językach powłoki, takie jak użycie niezainicjowanych zmiennych czy kontynuowanie pracy programu pomimo awarii kluczowych operacji.
 
 ### 1. Wymagania
 
@@ -11,12 +11,12 @@
 * Bezpośrednie skanowanie struktury katalogów za pomocą dedykowanego konstruktora kolekcji (`Fileset`), tworzenie bezpiecznych "uchwytów" do pojedynczych bytów (`File`, `Directory`) oraz wykonywanie operacji dyskowych (kopiowanie, przenoszenie, usuwanie, zmiana nazw) poprzez wywoływanie metod na tych obiektach.
 * Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz metody strumieniowe pozwalające na łańcuchowe filtrowanie, sortowanie i iterację po wynikach wyszukiwania z wykorzystaniem niejawnego kontekstu ewaluacji i symbolu referencji (`$`).
 * Obsługa instrukcji warunkowych (`if/elif/else`), pętli warunkowych (`while`), bezpiecznych pętli iteracyjnych (`foreach`), instrukcji skoku (`break`, `continue`) oraz mechanizmu przechwytywania błędów czasu wykonania (`try/catch` z obsługą wielokrotnych bloków filtrujących typ błędu). Język wspiera również operatory przypisania złożonego (`+=`, `-=`, `*=`, `/=`).
-* Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z parametrami opcjonalnymi i domyślnymi wartościami oraz wywoływania ich z użyciem argumentów nazwanych w celu pomijania wybranych parametrów domyślnych.
+* Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z możliwością dodania wartości domyślnych.
 
 #### 1.2. Wymagania niefunkcjonalne
 
 * Interpreter oraz wbudowane mechanizmy języka (np. obsługa ścieżek bezwzględnych) są projektowane natywnie dla systemów z rodziny Linux/POSIX.
-* Interpreter zrealizowany w języku Python, oparty na klasycznym potoku przetwarzania (Lexer -> Parser -> AST -> Visitor).
+* Interpreter zrealizowany w języku Python, oparty na potoku przetwarzania (StreamReader -> Lexer -> Parser -> AST -> Visitor).
 * Całkowita niemutowalność reprezentacji danych w pamięci (zmiennych i obiektów) w celu zapobiegania ukrytym efektom ubocznym wewnątrz logiki skryptu (np. niejawnej modyfikacji oryginalnego zbioru plików wewnątrz funkcji).
 * Bezwzględne przerywanie skryptu w przypadku nieobsłużonych błędów (np. brak uprawnień do pliku).
 * Optymalizacja zużycia pamięci poprzez przekazywanie typów złożonych przez referencję oraz realizację kolekcji w oparciu o zbiory uporządkowane (Tree Sets), co gwarantuje natychmiastowy i deterministyczny, alfabetyczny porządek obiektów (na podstawie pełnej ścieżki).
@@ -741,22 +741,16 @@ Poniższe produkcje definiują gramatykę bezkontekstową języka, wykorzystywan
 
 ```
 program             = { global_declaration } ;
-global_declaration  = function_def | enum_def ;
+global_declaration  = identifier, ( function_tail | enum_tail ) ;
 
-enum_def            = identifier, "{", enum_item, { ",", enum_item }, "}" ;
+enum_tail           = "{", enum_item, { ",", enum_item }, "}" ;
 enum_item           = identifier, [ "=", [ "-" ], int_literal ] ;
 
+function_tail       = "(", [ parameters ], ")", [ type ], block ;
+parameters          = parameter, { ",", parameter } ;
+parameter           = type, identifier, [ "=", expression ] ;
+
 type                = type_keyword | identifier ;
-
-function_def        = identifier, "(", parameters, ")", [ type ], block ;
-parameters          = [ required_list, [ ",", optional_list ] 
-                      | optional_list ] ;
-
-required_list       = required_param, { ",", required_param } ;
-optional_list       = optional_param, { ",", optional_param } ;
-
-required_param      = type, identifier ;
-optional_param      = type, identifier, "=", logic_or ;
 
 block               = "{", { statement }, "}" ;
 
