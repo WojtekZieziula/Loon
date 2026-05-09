@@ -16,8 +16,7 @@ class Parser:
         while self._current_token.type == TokenType.COMMENT:
             self._current_token = self.lexer.get_next_token()
 
-    # tutaj trzeba dac typehint
-    def parse_program(self):
+    def parse_program(self) -> Program:
         """program = { global_declaration } ;"""
 
         functions: Dict[str, FunctionDeclaration] = {}
@@ -32,10 +31,7 @@ class Parser:
             existing_enum = enums.get(decl_name)
 
             if existing_func or existing_enum:
-                self._error_handler.report_syntax_error(
-                    self._current_token,
-                    f"Redefinition of identifier '{decl_name}'"
-                )
+                self._report_error(f"Redefinition of identifier '{decl_name}'.", fatal=False)
             else:
                 match declaration:
                     case FunctionDeclaration():
@@ -46,73 +42,124 @@ class Parser:
             declaration = self._try_parse_global_declaration()
 
         if self._current_token.type != TokenType.EOF:
-            self._error_handler.report_syntax_error(
-                self._current_token,
-                f"Global declaration (function or enum) expected, but got '{self._current_token.value}'."
+            self._report_error(
+                f"Global declaration (function or enum) expected, but got '{self._current_token.value}'.",
+                fatal=True
             )
-            raise Exception("Global declaration expected.")
         
         return Program(functions=functions, enums=enums)
     
+    def _get_pos(self):
+        pass
+
+    def _report_error(self, error_msg: str, fatal: bool = True) -> None:
+        self._error_handler.report_syntax_error(self._current_token, error_msg)
+        
+        if fatal or self._error_handler.should_abort():
+            raise Exception("Compilation aborted due to syntax errors.")
+
+    def _must_be(self, expected_type: TokenType, error_msg: str, fatal: bool = True):
+        if self._current_token.type != expected_type:
+            self._report_error(error_msg, fatal)
+            return None
+            
+        value = self._current_token.value
+        self.next_token()
+        
+        return value
+
+    def _parse_comma_separated(self, parse_function, error_msg: str) -> list:
+        """{ ",", item }"""
+        items = []
+        while self._current_token.type == TokenType.COMMA:
+            self.next_token() # ','
+
+            item = parse_function()
+            if not item:
+                self._report_error(error_msg, fatal=True)
+                
+            items.append(item)
+            
+        return items
+
     def _try_parse_global_declaration(self) -> FunctionDeclaration | EnumDeclaration | None:
-        """global_declaration = identifier, ( function_tail | enum_tail ) ;"""
+        """global_declaration = function_def | enum_def ;"""
+        return self._try_parse_enum_def() or self._try_parse_function_def()
+
+    def _try_parse_enum_def(self) -> EnumDeclaration | None:
+        """enum_def = "enum", identifier, "{", enum_item, { ",", enum_item }, "}" ;"""
+        
+        # enum
+        if self._current_token.type != TokenType.ENUM:
+            return None
+
+        start_pos = self._get_pos()
+        self.next_token()
+
+        # identifier
+        name = self._must_be(TokenType.IDENTIFIER, "Expected enum name after 'enum' keyword.")
+
+        # '{'
+        self._must_be(TokenType.LBRACE, f"Expected '{{' after enum name '{name}'.")
+
+        # enum_item
+        first_item = self._try_parse_enum_item()
+        if not first_item:
+            self._report_error("Enum must contain at least one item.")
+        
+        # { ",", enum_item }
+        items = [first_item] if first_item else []
+
+        items.extend(self._parse_comma_separated(
+            self._try_parse_enum_item, 
+            "Expected enum item after ','."
+        ))
+
+        # '}'
+        self._must_be(TokenType.RBRACE, "Expected '}' at the end of enum definition.")
+
+        return EnumDeclaration(
+            position=start_pos,
+            name=name,
+            items=items
+        )
+
+    def _try_parse_enum_item(self) -> EnumItem | None:
+        """enum_item = identifier, [ "=", [ "-" ], int_literal ] ;"""
         if self._current_token.type != TokenType.IDENTIFIER:
             return None
         
         start_pos = self._get_pos()
-        name = self._current_token.value
+        item_name = self._current_token.value
         self.next_token()
 
-        tail_parsers = (
-            self._try_parse_enum_tail,
-            self._try_parse_function_tail
-        )
-        for try_parse_tail in tail_parsers:
-            declaration = try_parse_tail(name, start_pos)
-            if declaration:
-                return declaration
+        item_value = None
 
-        self._error_handler.report_syntax_error(
-            self._current_token,
-            f"Expected '(' for function or '{{' for enum after '{name}'."
-        )
-        raise Exception("Invalid global declaration structure.")
+        if self._current_token.type == TokenType.ASSIGN:
+            self.next_token() # '='
 
-    def _try_parse_enum_tail(self, name: str, start_pos: Position) -> EnumDeclaration | None:
-        pass
+            # [ "-" ]
+            is_negative = False
+            if self._current_token.type == TokenType.MINUS:
+                is_negative = True
+                self.next_token()
 
-    def _try_parse_function_tail(self, name: str, start_pos: Position) -> FunctionDeclaration | None:
-        """function_tail = "(", [ parameters ], ")", [ type ], block ;"""
-        if self._current_token.type != TokenType.LPAREN:
-            return None
-        
-        self.next_token() # '('
+            # int_literal
+            int_value = self._must_be(TokenType.INT_LITERAL, "Enum item value must be an integer literal.")
+            item_value = -int_value if is_negative else int_value
 
-        parameters = self._try_parse_parameters()
-
-        if self._current_token.type != TokenType.RPAREN:
-            self._error_handler.report_syntax_error(self._current_token, "Expected ')' after parameters.")
-            raise Exception("Missing ')' in function declaration.")
-
-        self.next_token() # ')'
-
-        return_type = self._try_parse_type()
-
-        body = self._try_parse_block()
-        if not body:
-            self._error_handler.report_syntax_error(
-                self._current_token, 
-                f"Expected '{{' to start function '{name}' body."
-            )
-            raise Exception("Missing block in function declaration.")
-
-        return FunctionDeclaration(
+        return EnumItem(
             position=start_pos,
-            name=name,
-            return_type=return_type,
-            parameters=parameters,
-            body=body
+            name=item_name,
+            value=item_value
         )
+
+
+
+
+
+    
+
 
     def _try_parse_parameters(self) -> List[Parameter]:
         """parameters = parameter, { ",", parameter } ;"""
