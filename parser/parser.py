@@ -49,8 +49,11 @@ class Parser:
         
         return Program(functions=functions, enums=enums)
     
-    def _get_pos(self):
-        pass
+    def _get_pos(self) -> Position:
+        return Position(
+            line=self._current_token.line,
+            column=self._current_token.column
+        )
 
     def _report_error(self, error_msg: str, fatal: bool = True) -> None:
         self._error_handler.report_syntax_error(self._current_token, error_msg)
@@ -154,34 +157,49 @@ class Parser:
             value=item_value
         )
 
-
-
-
-
+    def _try_parse_function_def(self) -> FunctionDeclaration | None:
+        """function_def = identifier, "(", [ parameters ], ")", [ type ], block ;"""
+        if self._current_token.type != TokenType.IDENTIFIER:
+            return None
     
+        start_pos = self._get_pos()
+        
+        # identifier
+        name = self._must_be(TokenType.IDENTIFIER, "Expected function name.")
+        # '('
+        self._must_be(TokenType.LPAREN, f"Expected '(' after function name '{name}'.")
+        # [ parameters ]
+        parameters = self._try_parse_parameters()
+        # ')'
+        self._must_be(TokenType.RPAREN, "Expected ')' after parameters.")
+        # [ type ]
+        return_type = self._try_parse_type()
+        # block
+        body = self._try_parse_block()
+        if not body:
+            self._report_error(f"Expected '{{' to start body of function '{name}'.")
 
+        return FunctionDeclaration(
+            position=start_pos,
+            name=name,
+            return_type=return_type,
+            parameters=parameters,
+            body=body
+        )
 
     def _try_parse_parameters(self) -> List[Parameter]:
         """parameters = parameter, { ",", parameter } ;"""
-        parameters = []
-
         first_param = self._try_parse_single_parameter()
         if not first_param:
-            return parameters
+            return []
         
-        parameters.append(first_param)
-
-        while self._current_token.type == TokenType.COMMA:
-            self.next_token()
-
-            next_param = self._try_parse_single_parameter()
-            if not next_param:
-                self._error_handler.report_syntax_error(self._current_token, "Expected parameter after ','.")
-                raise Exception("Invalid parameter list structure.")
-                
-            parameters.append(next_param)
-
-        return parameters
+        params = [first_param]
+        params.extend(self._parse_comma_separated(
+            self._try_parse_single_parameter,
+            "Expected parameter after ','."
+        ))
+        
+        return params
 
     def _try_parse_single_parameter(self) -> Parameter | None:
         """parameter = type, identifier, [ "=", expression ] ;"""
@@ -191,22 +209,15 @@ class Parser:
         if not param_type:
             return None
         
-        if self._current_token.type != TokenType.IDENTIFIER:
-            self._error_handler.report_syntax_error(self._current_token, "Expected parameter name.")
-            raise Exception("Invalid parameter name.")
-        
-        param_name = self._current_token.value
-        self.next_token()
+        param_name = self._must_be(TokenType.IDENTIFIER, "Expected parameter name.")
 
         default_val = None
+        # [ "=", expression ]
         if self._current_token.type == TokenType.ASSIGN:
-            self.next_token()
-            
+            self.next_token() # '='
             default_val = self._try_parse_expression()
-            
-            if default_val is None:
-                self._error_handler.report_syntax_error(self._current_token, "Expected expression after '='.")
-                raise Exception("Missing default value expression.")
+            if not default_val:
+                self._report_error("Expected expression after '=' for default parameter value.")
 
         return Parameter(
             position=start_pos,
@@ -223,6 +234,8 @@ class Parser:
             return type_name
         
         return None
+
+    
 
     def _try_parse_expression(self):
         pass
