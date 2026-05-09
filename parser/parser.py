@@ -235,25 +235,179 @@ class Parser:
         
         return None
 
+    def _try_parse_block(self) -> Block | None:
+        """block = "{", { statement }, "}" ;"""
+        if self._current_token.type != TokenType.LBRACE:
+            return None
+
+        start_pos = self._get_pos()
+        self.next_token() # '{'
+        
+        statements = []
+        statement = self._try_parse_statement()
+        while statement:
+            statements.append(statement)
+            statement = self._try_parse_statement
+
+        self._must_be(TokenType.RBRACE, "Expected '}' at the end of block.")
+
+        return Block(
+            position=start_pos,
+            statements=statements
+        )
+
+    def _try_parse_statement(self) -> Statement | None:
+        """
+        statement = block | if_stmt | while_stmt | foreach_stmt | try_catch_stmt | 
+                    return_stmt | break_stmt | continue_stmt | expression_stmt | enum_def ;
+        """
+        statement_parsers = (
+            self._try_parse_block,
+            self._try_parse_if_stmt,
+            self._try_parse_while_stmt,
+            self._try_parse_foreach_stmt,
+            self._try_parse_try_catch_stmt,
+            self._try_parse_return_stmt,
+            self._try_parse_break_stmt,
+            self._try_parse_continue_stmt,
+            self._try_parse_enum_def,
+            self._try_parse_expression_stmt
+        )
+        for try_parse_statement in statement_parsers:
+            stmt = try_parse_statement()
+            if stmt:
+                return stmt
+        return None
     
+    def _try_parse_if_stmt(self) -> IfStatement | None:
+        """
+        if_stmt = "if", "(", expression, ")", block, 
+                  { "elif", "(", expression, ")", block }, 
+                  [ "else", block ] ;
+        """
+        if self._current_token.type != TokenType.IF:
+            return None
+        
+        start_pos = self._get_pos()
+        self.next_token() # 'if'
+
+        # '(', expression, ')'
+        condition = self._parse_parenthesized_expression("'if' condition")
+        # block
+        body = self._try_parse_block()
+        if not body:
+            self._report_error("Expected block '{ ... }' after 'if' condition.")
+
+        # { "elif", "(", expression, ")", block }
+        elif_blocks = []
+        while self._current_token.type == TokenType.ELIF:
+            elif_pos = self._get_pos()
+            self.next_token()
+            
+            elif_cond = self._parse_parenthesized_expression("'elif' condition")
+            
+            elif_body = self._try_parse_block()
+            if not elif_body:
+                self._report_error("Expected block '{ ... }' after 'elif' condition.")
+                
+            elif_blocks.append(ElifBlock(
+                position=elif_pos,
+                condition=elif_cond,
+                body=elif_body
+            ))
+
+        # [ "else", block ]
+        else_body = None
+        if self._current_token.type == TokenType.ELSE:
+            self.next_token() # 'else'
+            
+            else_body = self._try_parse_block()
+            if not else_body:
+                self._report_error("Expected block '{ ... }' after 'else'.")
+
+        return IfStatement(
+            position=start_pos,
+            condition=condition,
+            body=body,
+            elif_blocks=elif_blocks,
+            else_body=else_body
+        )
+
+    def _parse_parenthesized_expression(self, context_name: str) -> Expression:
+        self._must_be(TokenType.LPAREN, f"Expected '(' before {context_name}.")
+        
+        expr = self._try_parse_expression()
+        if not expr:
+            self._report_error(f"Expected expression for {context_name}.")
+            
+        self._must_be(TokenType.RPAREN, f"Expected ')' after {context_name}.")
+        return expr
+
+    def _try_parse_while_stmt(self) -> WhileStatement | None:
+        """while_stmt = "while", "(", expression, ")", block ;"""
+        if self._current_token.type != TokenType.WHILE:
+            return None
+            
+        start_pos = self._get_pos()
+        self.next_token() # 'while'
+
+        condition = self._parse_parenthesized_expression("'while' condition")
+
+        body = self._try_parse_block()
+        if not body:
+            self._report_error("Expected block '{ ... }' after 'while' condition.")
+
+        return WhileStatement(
+            position=start_pos,
+            condition=condition,
+            body=body
+        )
+
+    def _try_parse_foreach_stmt(self) -> ForeachStatement | None:
+        """foreach_stmt = "foreach", identifier, "in", expression, block ;"""
+        if self._current_token.type != TokenType.FOREACH:
+            return None
+        
+        start_pos = self._get_pos()
+        self.next_token() # 'foreach'
+        # identifier
+        iterator_name = self._must_be(TokenType.IDENTIFIER, "Expected iterator variable name after 'foreach'.")
+        # 'in'
+        self._must_be(TokenType.IN, f"Expected 'in' after iterator name '{iterator_name}'.")
+        # expression
+        collection = self._try_parse_expression()
+        if not collection:
+            self._report_error("Expected expression for collection after 'in'.")
+        # block
+        body = self._try_parse_block()
+        if not body:
+            self._report_error("Expected block '{ ... }' for 'foreach' loop body.")
+            
+        return ForeachStatement(
+            position=start_pos,
+            iterator_name=iterator_name,
+            collection=collection,
+            body=body
+        )
+
+    def _try_parse_try_catch_stmt(self):
+        pass
+
+    def _try_parse_return_stmt(self):
+        pass
+
+    def _try_parse_break_stmt(self):
+        pass
+
+    def _try_parse_continue_stmt(self):
+        pass
+
+    def _try_parse_expression_stmt(self):
+        pass
 
     def _try_parse_expression(self):
         pass
 
-
-    # def _try_parse_statement(self) -> Statement | None:
-    #     statement_readers = (
-    #         self._try_parse_block,
-    #         self._try_parse_while_statement
-    #         # TODO: add more readers
-    #     )
-
-    #     for try_read_statement in statement_readers:
-    #         statement = try_read_statement()
-    #         if statement:
-    #             return statement
-        
-    #     return None
 
     # def _try_parse_block(self):
     #     if self._current_token.type != TokenType.LBRACE:
@@ -299,7 +453,7 @@ class Parser:
     #             self._current_token,
     #             "Expected expression costam dopisac trzeba jeszcze"
     #         )
-    #         # moze dodac pozniej jakis lepszy rozdzaj wyjatku czy cos, ale na razie nie ma co sie tym przejmowac
+    #         # 
     #         raise Exception("Missing expression in while statement.")
         
     #     if self._current_token.type != TokenType.RPAREN:
@@ -320,11 +474,3 @@ class Parser:
     #         raise Exception("Missing block in while statement.")
 
     #     return WhileStatement(tutaj dac jakies lepsze argumenty)
-
-
-
-
-# prowadzacy mowil cos tez ze ten kawalek kodu mozna opakowac w funkcje pomocnicza:
-        # if (token.type != TokenTypes.LEFT_CURLY)
-        #   return null;
-        # next_token();
