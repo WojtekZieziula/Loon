@@ -1,11 +1,210 @@
-from lexer import Lexer
+from lexer.lexer import Lexer
+from lexer.tokens import Token, TokenType
+from parser.error_handler import ErrorHandler
+from parser.document_tree import *
 
-class ErrorHandler:
-    pass
 
 class Parser:
-    def __init__(self, lexer: Lexer, errorHandler: ErrorHandler):
+    def __init__(self, lexer: Lexer, error_handler: ErrorHandler) -> None:
         self._lexer = lexer
-        self._error_handler = errorHandler
+        self._error_handler = error_handler
+        self._current_token: Token = None
+        self.next_token()
 
+    def next_token(self):
+        self._current_token = self.lexer.get_next_token()
+        while self._current_token.type == TokenType.COMMENT:
+            self._current_token = self.lexer.get_next_token()
+
+    # tutaj trzeba dac typehint
+    def parse_program(self):
+        """program = { global_declaration } ;"""
+
+        functions: Dict[str, FunctionDeclaration] = {}
+        enums: Dict[str, EnumDeclaration] = {}
+
+        declaration = self._try_parse_global_declaration()
+
+        while declaration:
+            decl_name = declaration.name
+
+            existing_func = functions.get(decl_name)
+            existing_enum = enums.get(decl_name)
+
+            if existing_func or existing_enum:
+                self._error_handler.report_syntax_error(
+                    self._current_token,
+                    f"Redefinition of identifier '{decl_name}'"
+                )
+            else:
+                match declaration:
+                    case FunctionDeclaration():
+                        functions[decl_name] = declaration
+                    case EnumDeclaration():
+                        enums[decl_name] = declaration
+
+            declaration = self._try_parse_global_declaration()
+
+        if self._current_token.type != TokenType.EOF:
+            self._error_handler.report_syntax_error(
+                self._current_token,
+                f"Global declaration (function or enum) expected, but got '{self._current_token.value}'."
+            )
+            raise Exception("Global declaration expected.")
+        
+        return Program(functions=functions, enums=enums)
     
+    def _try_parse_global_declaration(self) -> FunctionDeclaration | EnumDeclaration | None:
+        """global_declaration = identifier, ( function_tail | enum_tail ) ;"""
+        if self._current_token.type != TokenType.IDENTIFIER:
+            return None
+        
+        start_pos = self._get_pos()
+        name = self._current_token.value
+        self.next_token()
+
+        tail_parsers = (
+            self._try_parse_enum_tail,
+            self._try_parse_function_tail
+        )
+        for try_parse_tail in tail_parsers:
+            declaration = try_parse_tail(name, start_pos)
+            if declaration:
+                return declaration
+
+        self._error_handler.report_syntax_error(
+            self._current_token,
+            f"Expected '(' for function or '{{' for enum after '{name}'."
+        )
+        raise Exception("Invalid global declaration structure.")
+
+    def _try_parse_enum_tail(self, name: str, start_pos: Position) -> EnumDeclaration | None:
+        pass
+
+    def _try_parse_function_tail(self, name: str, start_pos: Position) -> FunctionDeclaration | None:
+        """function_tail = "(", [ parameters ], ")", [ type ], block ;"""
+        if self._current_token.type != TokenType.LPAREN:
+            return None
+        
+        self.next_token() # '('
+
+        parameters = self._try_parse_parameters()
+
+        if self._current_token.type != TokenType.RPAREN:
+            self._error_handler.report_syntax_error(self._current_token, "Expected ')' after parameters.")
+            raise Exception("Missing ')' in function declaration.")
+
+        self.next_token() # ')'
+
+        return_type = self._try_parse_type()
+
+        body = self._try_parse_block()
+        if not body:
+            self._error_handler.report_syntax_error(
+                self._current_token, 
+                f"Expected '{{' to start function '{name}' body."
+            )
+            raise Exception("Missing block in function declaration.")
+
+        return FunctionDeclaration(
+            position=start_pos,
+            name=name,
+            return_type=return_type,
+            parameters=parameters,
+            body=body
+        )
+
+    def _try_parse_parameters():
+        """parameters = parameter, { ",", parameter } ;"""
+        pass
+
+    def _try_parse_type():
+        pass
+
+    # def _try_parse_statement(self) -> Statement | None:
+    #     statement_readers = (
+    #         self._try_parse_block,
+    #         self._try_parse_while_statement
+    #         # TODO: add more readers
+    #     )
+
+    #     for try_read_statement in statement_readers:
+    #         statement = try_read_statement()
+    #         if statement:
+    #             return statement
+        
+    #     return None
+
+    # def _try_parse_block(self):
+    #     if self._current_token.type != TokenType.LBRACE:
+    #         return None
+        
+    #     self.next_token()
+
+    #     statements = []
+    #     statement = self._try_parse_statement()
+
+    #     while statement is not None:
+    #         statements.append(statement)
+    #         statement = self._try_parse_statement()
+
+    #     if self._current_token.type != TokenType.RBRACE:
+    #         self._error_handler.report_syntax_error(
+    #             self._current_token,
+    #             "Expected '}' at the end of the block."
+    #         )
+    #     else:
+    #         self.next_token()
+
+    #     return Block(statements=statements)
+
+    # def _try_parse_while_statement(self):
+    #     if self._current_token.type != TokenType.WHILE:
+    #         return None
+        
+    #     self.next_token()
+
+    #     if self._current_token.type != TokenType.LPAREN:
+    #         self._error_handler.report_syntax_error(
+    #             self._current_token, 
+    #             "Expected '(' after 'while'."
+    #         )
+    #     else:
+    #         self.next_token()
+
+    #     expression = self._try_parse_expression()
+
+    #     if expression is None:
+    #         self._error_handler.report_syntax_error(
+    #             self._current_token,
+    #             "Expected expression costam dopisac trzeba jeszcze"
+    #         )
+    #         # moze dodac pozniej jakis lepszy rozdzaj wyjatku czy cos, ale na razie nie ma co sie tym przejmowac
+    #         raise Exception("Missing expression in while statement.")
+        
+    #     if self._current_token.type != TokenType.RPAREN:
+    #         self._error_handler.report_syntax_error(
+    #             self.current_token,
+    #             "Expected ')' after condition"
+    #         )
+    #     else:
+    #         self.next_token()
+
+    #     block = self._try_parse_block()
+
+    #     if block is None:
+    #         self._error_handler.report_syntax_error(
+    #             self.current_token,
+    #             "Tutaj tez trzeba dac jakis komunikat i guess"
+    #         )
+    #         raise Exception("Missing block in while statement.")
+
+    #     return WhileStatement(tutaj dac jakies lepsze argumenty)
+
+
+
+
+# prowadzacy mowil cos tez ze ten kawalek kodu mozna opakowac w funkcje pomocnicza:
+        # if (token.type != TokenTypes.LEFT_CURLY)
+        #   return null;
+        # next_token();
