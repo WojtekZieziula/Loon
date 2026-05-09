@@ -10,4 +10,4 @@ class LexerConfig:
 
 @dataclass
 class ParserConfig:
-    max_errors: int = 10
+    syntax_errors_limit: int = 10
