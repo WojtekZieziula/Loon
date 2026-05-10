@@ -201,7 +201,7 @@ class Lexer:
             self.reader.advance()
             
         if self.reader.current_char == ETX or self.reader.current_char == '\n':
-            raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string at end of file.")
+            raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string.")
             
         self.reader.advance() # skip the closing quote '"'
         

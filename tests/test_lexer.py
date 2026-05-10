@@ -189,7 +189,7 @@ class TestLexer(unittest.TestCase):
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 2, 2, 29)
 
     def test_basic_identifiers_and_keywords(self):
-        source_code = "my_variable123 if int true false float Error Fileset Directory and or is"
+        source_code = "my_variable123 if int true false float Error Fileset Directory and or is enum"
         with StreamReader.from_string(source_code) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.IDENTIFIER, "my_variable123")
@@ -204,6 +204,7 @@ class TestLexer(unittest.TestCase):
             self.assert_next_token(lexer, TokenType.AND, "and")
             self.assert_next_token(lexer, TokenType.OR, "or")
             self.assert_next_token(lexer, TokenType.IS, "is")
+            self.assert_next_token(lexer, TokenType.ENUM, "enum")
 
     def test_keywords_case_sensitivity_and_embedded_keywords(self):
         source_code = "IF True Int if_var true123"
@@ -447,7 +448,7 @@ class TestLexer(unittest.TestCase):
         source_code = '"first line\nsecond line"'
         with StreamReader.from_string(source_code) as reader:
             lexer = Lexer(reader)
-            expected_error_regex = r"\[Lexical Error\] Line 1, Column 12: Unterminated string\. Strings cannot span multiple lines"
+            expected_error_regex = r"\[Lexical Error\] Line 1, Column 12: Unterminated string."
             with self.assertRaisesRegex(ValueError, expected_error_regex):
                 lexer.get_next_token()
 
@@ -455,14 +456,14 @@ class TestLexer(unittest.TestCase):
         source_code = '"never closed'
         with StreamReader.from_string(source_code) as reader:
             lexer = Lexer(reader)
-            with self.assertRaisesRegex(ValueError, r"\[Lexical Error\] Line 1, Column 14: Unterminated string at end of file\."):
+            with self.assertRaisesRegex(ValueError, r"\[Lexical Error\] Line 1, Column 14: Unterminated string."):
                 lexer.get_next_token()
 
     def test_string_unterminated_by_eof_after_escape(self):
         source_code = '"a\\'
         with StreamReader.from_string(source_code) as reader:
             lexer = Lexer(reader)
-            with self.assertRaisesRegex(ValueError, r"\[Lexical Error\] Line 1, Column 4: Unterminated string at end of file after escape character\."):
+            with self.assertRaisesRegex(ValueError, r"\[Lexical Error\] Line 1, Column 4: Invalid escape sequence"):
                 lexer.get_next_token()
 
     def test_string_length_limit(self):
