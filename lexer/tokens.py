@@ -31,6 +31,7 @@ class TokenType(Enum):
     OR = auto()
     AS = auto()
     IS = auto()
+    ENUM = auto()
 
     # Type keywords
     INT = auto()
@@ -92,7 +93,8 @@ KEYWORDS = {
     "and": TokenType.AND,
     "or": TokenType.OR,
     "as": TokenType.AS,
-    "is": TokenType.IS
+    "is": TokenType.IS,
+    "enum": TokenType.ENUM
 }
 
 
