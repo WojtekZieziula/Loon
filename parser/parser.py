@@ -1,8 +1,26 @@
 from lexer.lexer import Lexer
-from lexer.tokens import Token, TokenType, VALID_TYPE_TOKENS
+from lexer.tokens import Token, TokenType
 from parser.error_handler import ErrorHandler
 from parser.syntax_tree import *
 
+VALID_TYPE_TOKENS = {
+    TokenType.INT, TokenType.FLOAT, TokenType.BOOL, TokenType.STRING, 
+    TokenType.FILE, TokenType.DIRECTORY, TokenType.FILESET, TokenType.ERROR,
+    TokenType.IDENTIFIER
+}
+
+ASSIGNMENT_NODES = {
+    TokenType.ASSIGN: AssignmentExpression,
+    TokenType.PLUS_ASSIGN: AddAssignmentExpression,
+    TokenType.MINUS_ASSIGN: SubtractAssignmentExpression,
+    TokenType.MUL_ASSIGN: MultiplyAssignmentExpression,
+    TokenType.DIV_ASSIGN: DivideAssignmentExpression
+}
+
+EQUALITY_NODES = {
+    TokenType.EQ: EqualsExpression,
+    TokenType.NEQ: NotEqualsExpression
+}
 
 class Parser:
     def __init__(self, lexer: Lexer, error_handler: ErrorHandler) -> None:
@@ -12,7 +30,7 @@ class Parser:
         self.next_token()
 
     def next_token(self):
-        self._current_token = self.lexer.get_next_token()
+        self._current_token = self._lexer.get_next_token()
         while self._current_token.type == TokenType.COMMENT:
             self._current_token = self.lexer.get_next_token()
 
@@ -504,71 +522,63 @@ class Parser:
             expression=expr
         )
 
-    def _try_parse_expression(self):
-        pass
+    def _try_parse_expression(self) -> Expression | None:
+        """expression = assignment ;"""
+        return self._try_parse_assignment()
+    
+    def _parse_binary_once(self, parse_next_level, node_dict: dict) -> Expression | None:
+        """left, [ op, left ]"""
+        left = parse_next_level()
+        if not left:
+            return None
 
-    # def _try_parse_block(self):
-    #     if self._current_token.type != TokenType.LBRACE:
-    #         return None
-        
-    #     self.next_token()
+        NodeClass = node_dict.get(self._current_token.type)
+        if NodeClass:
+            op_str = self._current_token.value
+            op_pos = self._get_pos()
+            self.next_token()
+            
+            right = parse_next_level()
+            if not right:
+                self._report_error(f"Expected expression after '{op_str}'.")
+                
+            return NodeClass(op_pos, left, right)
 
-    #     statements = []
-    #     statement = self._try_parse_statement()
+        return left
+    
+    def _parse_binary_loop(self, parse_next_level, node_dict: dict) -> Expression | None:
+        """left, { op, left }"""
+        left = parse_next_level()
+        if not left:
+            return None
 
-    #     while statement is not None:
-    #         statements.append(statement)
-    #         statement = self._try_parse_statement()
+        while NodeClass := node_dict.get(self._current_token.type):
+            op_str = self._current_token.value
+            op_pos = self._get_pos()
+            self.next_token()
+            
+            right = parse_next_level()
+            if not right:
+                self._report_error(f"Expected expression after '{op_str}'.")
+                
+            left = NodeClass(op_pos, left, right)
 
-    #     if self._current_token.type != TokenType.RBRACE:
-    #         self._error_handler.report_syntax_error(
-    #             self._current_token,
-    #             "Expected '}' at the end of the block."
-    #         )
-    #     else:
-    #         self.next_token()
+        return left
 
-    #     return Block(statements=statements)
+    def _try_parse_assignment(self) -> Expression | None:
+        """assignment = logic_or, [ assignment_op, logic_or ] ;"""
+        return self._parse_binary_once(self._try_parse_logic_or, ASSIGNMENT_NODES)
 
-    # def _try_parse_while_statement(self):
-    #     if self._current_token.type != TokenType.WHILE:
-    #         return None
-        
-    #     self.next_token()
+    def _try_parse_logic_or(self) -> Expression | None:
+        """logic_or = logic_and, { "or", logic_and } ;"""
+        return self._parse_binary_loop(self._try_parse_logic_and, {TokenType.OR: OrExpression})
 
-    #     if self._current_token.type != TokenType.LPAREN:
-    #         self._error_handler.report_syntax_error(
-    #             self._current_token, 
-    #             "Expected '(' after 'while'."
-    #         )
-    #     else:
-    #         self.next_token()
+    def _try_parse_logic_and(self) -> Expression | None:
+        """logic_and = equality, { "and", equality } ;"""
+        return self._parse_binary_loop(self._try_parse_equality, {TokenType.AND: AndExpression})
 
-    #     expression = self._try_parse_expression()
+    def _try_parse_equality(self) -> Expression | None:
+        """equality = relational, [ ("==" | "!="), relational ] ;"""
+        return self._parse_binary_once(self._try_parse_relational, EQUALITY_NODES)
 
-    #     if expression is None:
-    #         self._error_handler.report_syntax_error(
-    #             self._current_token,
-    #             "Expected expression costam dopisac trzeba jeszcze"
-    #         )
-    #         # 
-    #         raise Exception("Missing expression in while statement.")
-        
-    #     if self._current_token.type != TokenType.RPAREN:
-    #         self._error_handler.report_syntax_error(
-    #             self.current_token,
-    #             "Expected ')' after condition"
-    #         )
-    #     else:
-    #         self.next_token()
-
-    #     block = self._try_parse_block()
-
-    #     if block is None:
-    #         self._error_handler.report_syntax_error(
-    #             self.current_token,
-    #             "Tutaj tez trzeba dac jakis komunikat i guess"
-    #         )
-    #         raise Exception("Missing block in while statement.")
-
-    #     return WhileStatement(tutaj dac jakies lepsze argumenty)
+    
