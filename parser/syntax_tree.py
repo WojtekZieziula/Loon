@@ -1,11 +1,16 @@
 from dataclasses import dataclass
-from typing import List, Dict, Optional
-from abc import ABC
+from typing import List, Dict, Optional, Any, TYPE_CHECKING
+from abc import ABC, abstractmethod
+
+if TYPE_CHECKING:
+    from visitor import Visitor
 
 @dataclass
 class Position:
     line: int
     column: int
+
+# --- BASE CLASSES ---
 
 class SyntaxNode(ABC):
     """Base class for all document tree elements."""
@@ -24,13 +29,11 @@ class Expression(SyntaxNode):
 
 # --- NODE CLASSES ---
 
-@dataclass 
+@dataclass
 class Program(SyntaxNode):
-    functions: Dict[str, 'FunctionDefNode']
-    enums: Dict[str, 'EnumDefNode']
-
-    def accept(self, visitor: Visitor) -> Any:
-        return visitor.visit_Program(self)
+    functions: Dict[str, 'FunctionDeclaration']
+    enums: Dict[str, 'EnumDeclaration']
+    def accept(self, visitor: 'Visitor') -> Any: return visitor.visit_Program(self)
 
 @dataclass
 class FunctionDeclaration(SyntaxNode):
