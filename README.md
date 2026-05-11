@@ -790,13 +790,12 @@ multiplicative      = unary, { ("*" | "/"), unary } ;
 unary               = { "-" | "!" }, cast ;
 cast                = postfix, { "as", type } ;
 
-postfix             = primary, [ "(", [ arguments ], ")" ], 
-                      { ".", identifier, [ "(", [ arguments ], ")" ] } ;
+postfix             = base_expr, { ".", identifier, [ "(", [ arguments ], ")" ] } ;
 
-primary             = literal
-                    | "(", expression, ")"
-                    | type_instantiation
-                    | identifier ;
+base_expr           = literal 
+                    | "(", expression, ")" 
+                    | type_instantiation 
+                    | identifier, [ "(", [ arguments ], ")" ] ;
 
 type_instantiation  = type_keyword, "(", [ arguments ], ")" ;
 
