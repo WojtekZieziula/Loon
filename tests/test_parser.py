@@ -29,6 +29,94 @@ class TestParserUnit(unittest.TestCase):
         return Token(type=token_type, value=value, line=1, column=1, offset=0)
 
     # =========================================================================
+    # TESTS FOR: _try_parse_type_instantiation
+    # =========================================================================
+
+    def test_try_parse_type_instantiation_no_args(self):
+        """Test parsing a type instantiation with no arguments."""
+        # Error()
+        tokens = [
+            self._create_token(TokenType.ERROR, "Error"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_type_instantiation()
+        
+        self.assertIsInstance(result, TypeInstantiationExpression)
+        self.assertEqual(result.type_keyword, "Error")
+        self.assertEqual(len(result.arguments), 0)
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_type_instantiation_with_args(self):
+        """Test parsing a type instantiation with arguments."""
+        # Fileset("data")
+        tokens = [
+            self._create_token(TokenType.FILESET, "Fileset"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.STRING_LITERAL, "data"),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_type_instantiation()
+        
+        self.assertIsInstance(result, TypeInstantiationExpression)
+        self.assertEqual(result.type_keyword, "Fileset")
+        self.assertEqual(len(result.arguments), 1)
+        self.assertIsInstance(result.arguments[0], StringLiteralExpression)
+        self.assertEqual(result.arguments[0].value, "data")
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_type_instantiation_returns_none(self):
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "my_func"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_type_instantiation()
+        
+        self.assertIsNone(result)
+        self.assertEqual(parser._current_token.type, TokenType.IDENTIFIER)
+
+    def test_try_parse_type_instantiation_missing_lparen(self):
+        """Test that missing '(' raises a syntax error."""
+        tokens = [
+            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.INT_LITERAL, 42),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_type_instantiation()
+            
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Expected '(' after type keyword 'int'.", error_handler.errors[0])
+
+    def test_try_parse_type_instantiation_missing_rparen(self):
+        """Test that missing ')' raises a syntax error."""
+        tokens = [
+            self._create_token(TokenType.FLOAT, "float"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.FLOAT_LITERAL, 3.14),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_type_instantiation()
+            
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Expected ')' after arguments for 'float'.", error_handler.errors[0])
+
+    # =========================================================================
     # TESTS FOR: _try_parse_arguments
     # =========================================================================
 
