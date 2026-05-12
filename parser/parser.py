@@ -3,10 +3,9 @@ from lexer.tokens import Token, TokenType
 from parser.error_handler import ErrorHandler
 from parser.syntax_tree import *
 
-VALID_TYPE_TOKENS = {
+TYPE_KEYWORD_TOKENS = {
     TokenType.INT, TokenType.FLOAT, TokenType.BOOL, TokenType.STRING, 
-    TokenType.FILE, TokenType.DIRECTORY, TokenType.FILESET, TokenType.ERROR,
-    TokenType.IDENTIFIER
+    TokenType.FILE, TokenType.DIRECTORY, TokenType.FILESET, TokenType.ERROR
 }
 
 ASSIGNMENT_NODES = {
@@ -20,6 +19,36 @@ ASSIGNMENT_NODES = {
 EQUALITY_NODES = {
     TokenType.EQ: EqualsExpression,
     TokenType.NEQ: NotEqualsExpression
+}
+
+RELATIONAL_NODES = {
+    TokenType.LESS: LessThanExpression,
+    TokenType.LESS_EQ: LessThanOrEqualExpression,
+    TokenType.GREATER: GreaterThanExpression,
+    TokenType.GREATER_EQ: GreaterThanOrEqualExpression
+}
+
+ADDITIVE_NODES = {
+    TokenType.PLUS: AdditionExpression,
+    TokenType.MINUS: SubtractionExpression
+}
+
+MULTIPLICATIVE_NODES = {
+    TokenType.MUL: MultiplicationExpression,
+    TokenType.DIV: DivisionExpression
+}
+
+UNARY_NODES = {
+    TokenType.MINUS: ArithmeticNegationExpression,
+    TokenType.NOT: LogicalNotExpression
+}
+
+LITERAL_NODES = {
+    TokenType.INT_LITERAL: IntLiteralExpression,
+    TokenType.FLOAT_LITERAL: FloatLiteralExpression,
+    TokenType.STRING_LITERAL: StringLiteralExpression,
+    TokenType.TRUE: BoolLiteralExpression,
+    TokenType.FALSE: BoolLiteralExpression
 }
 
 class Parser:
@@ -246,7 +275,7 @@ class Parser:
 
     def _try_parse_type(self) -> str | None:
         """type = type_keyword | identifier ;"""
-        if self._current_token.type in VALID_TYPE_TOKENS:
+        if self._current_token.type in TYPE_KEYWORD_TOKENS or self._current_token.type == TokenType.IDENTIFIER:
             type_name = self._current_token.value
             self.next_token()
             return type_name
@@ -581,4 +610,253 @@ class Parser:
         """equality = relational, [ ("==" | "!="), relational ] ;"""
         return self._parse_binary_once(self._try_parse_relational, EQUALITY_NODES)
 
+    def _try_parse_relational(self) -> Expression | None:
+        """relational = additive, [ ( ("<" | "<=" | ">" | ">="), additive ) | ( "is", type ) ] ;"""
+        left = self._try_parse_additive()
+        if not left:
+            return None
+
+        # is
+        if self._current_token.type == TokenType.IS:
+            op_pos = self._get_pos()
+            self.next_token()
+            
+            target_type = self._try_parse_type()
+            if not target_type:
+                self._report_error("Expected type after 'is' operator.")
+                
+            right_expr = IdentifierExpression(self._get_pos(), target_type) if target_type else None
+            return IsExpression(op_pos, left, right_expr)
+
+        # relational operators
+        NodeClass = RELATIONAL_NODES.get(self._current_token.type)
+        if NodeClass:
+            op_str = self._current_token.value
+            op_pos = self._get_pos()
+            self.next_token()
+            
+            right = self._try_parse_additive()
+            if not right:
+                self._report_error(f"Expected expression after '{op_str}'.")
+                
+            return NodeClass(op_pos, left, right)
+
+        return left
     
+    def _try_parse_additive(self) -> Expression | None:
+        """additive = multiplicative, { ("+" | "-"), multiplicative } ;"""
+        return self._parse_binary_loop(self._try_parse_multiplicative, ADDITIVE_NODES)
+
+    def _try_parse_multiplicative(self) -> Expression | None:
+        """multiplicative = unary, { ("*" | "/"), unary } ;"""
+        return self._parse_binary_loop(self._try_parse_unary, MULTIPLICATIVE_NODES)
+
+    def _try_parse_unary(self) -> Expression | None:
+        """unary = { "-" | "!" }, cast ;"""
+        NodeClass = UNARY_NODES.get(self._current_token.type)
+        
+        if NodeClass:
+            op_str = self._current_token.value
+            op_pos = self._get_pos()
+            self.next_token()
+            
+            operand = self._try_parse_unary()
+            if not operand:
+                self._report_error(f"Expected expression after '{op_str}'.")
+                
+            return NodeClass(op_pos, operand)
+
+        return self._try_parse_cast()
+
+    def _try_parse_cast(self) -> Expression | None:
+        """cast = postfix, { "as", type } ;"""
+        left = self._try_parse_postfix()
+        if not left:
+            return None
+
+        while self._current_token.type == TokenType.AS:
+            op_pos = self._get_pos()
+            self.next_token()
+            
+            target_type = self._try_parse_type()
+            if not target_type:
+                self._report_error("Expected type after 'as'.")
+                
+            left = CastExpression(op_pos, left, target_type)
+
+        return left
+
+    def _try_parse_postfix(self) -> Expression | None:
+        """postfix = base_expr, { ".", identifier, [ "(", [ arguments ], ")" ] } ;"""
+        # base_expr
+        expr = self._try_parse_base_expr() 
+        if not expr:
+            return None
+
+        # { ".", identifier, [ "(", [ arguments ], ")" ] }
+        while self._current_token.type == TokenType.DOT:
+            dot_pos = self._get_pos()
+            self.next_token()
+
+            prop_name = self._must_be(TokenType.IDENTIFIER, "Expected property or method name after '.'.")
+            
+            if self._current_token.type == TokenType.LPAREN:
+                self.next_token()
+                args = self._try_parse_arguments()
+                self._must_be(TokenType.RPAREN, f"Expected ')' after method '{prop_name}' arguments.")
+                expr = MethodCallExpression(dot_pos, expr, prop_name, args)
+            else:
+                expr = PropertyAccessExpression(dot_pos, expr, prop_name)
+
+        return expr
+
+    def _try_parse_base_expr(self) -> Expression | None:
+        """
+        base_expr = literal 
+                  | "(", expression, ")" 
+                  | type_instantiation 
+                  | identifier, [ "(", [ arguments ], ")" ] ;
+        """
+        return (
+            self._try_parse_literal() or
+            self._try_parse_parenthesized_expression() or
+            self._try_parse_type_instantiation() or
+            self._try_parse_identifier_or_call()
+        )
+    
+    def _try_parse_literal(self) -> Expression | None:
+        """literal = int_literal | float_literal | bool_literal | string_literal ;"""
+        NodeClass = LITERAL_NODES.get(self._current_token.type)
+        if NodeClass:
+            start_pos = self._get_pos()
+            val = self._current_token.value
+            self.next_token()
+            return NodeClass(start_pos, val)
+            
+        return None
+
+    def _try_parse_type_instantiation(self) -> Expression | None:
+        """type_instantiation = type_keyword, "(", [ arguments ], ")" ;"""
+        token = self._current_token
+        
+        if token.type in TYPE_KEYWORD_TOKENS:
+            start_pos = self._get_pos()
+            type_name = token.value
+            self.next_token()
+            
+            self._must_be(TokenType.LPAREN, f"Expected '(' after type keyword '{type_name}'.")
+            args = self._try_parse_arguments()
+            self._must_be(TokenType.RPAREN, f"Expected ')' after arguments for '{type_name}'.")
+            
+            return TypeInstantiationExpression(start_pos, type_name, args)
+            
+        return None
+
+    def _try_parse_arguments(self) -> List[Expression]:
+        """arguments = expression, { ",", expression } ;"""
+        first_arg = self._try_parse_expression()
+        if not first_arg:
+            return []
+
+        args = [first_arg]
+        args.extend(self._parse_comma_separated(
+            self._try_parse_expression,
+            "Expected expression after ','."
+        ))
+
+        return args
+
+    def _try_parse_parenthesized_expression(self) -> Expression | None:
+        """ "(", expression, ")" """
+        # has to check LPAREN here, otherwise it will raise exception
+        if self._current_token.type == TokenType.LPAREN:
+            return self._parse_parenthesized_expression("expression")
+        return None
+
+    def _try_parse_identifier_or_call(self) -> Expression | None:
+        """ identifier, [ "(", [ arguments ], ")" ] """
+        if self._current_token.type == TokenType.IDENTIFIER:
+            start_pos = self._get_pos()
+            name = self._current_token.value
+            self.next_token()
+            
+            expr = IdentifierExpression(start_pos, name)
+
+            if self._current_token.type == TokenType.LPAREN:
+                call_pos = self._get_pos()
+                self.next_token() # '('
+                
+                args = self._try_parse_arguments()
+                self._must_be(TokenType.RPAREN, f"Expected ')' after arguments for function '{name}'.")
+                
+                return FunctionCallExpression(call_pos, expr, args)
+                
+            return expr
+            
+        return None
+
+    # def _try_parse_block(self):
+    #     if self._current_token.type != TokenType.LBRACE:
+    #         return None
+        
+    #     self.next_token()
+
+    #     statements = []
+    #     statement = self._try_parse_statement()
+
+    #     while statement is not None:
+    #         statements.append(statement)
+    #         statement = self._try_parse_statement()
+
+    #     if self._current_token.type != TokenType.RBRACE:
+    #         self._error_handler.report_syntax_error(
+    #             self._current_token,
+    #             "Expected '}' at the end of the block."
+    #         )
+    #     else:
+    #         self.next_token()
+
+    #     return Block(statements=statements)
+
+    # def _try_parse_while_statement(self):
+    #     if self._current_token.type != TokenType.WHILE:
+    #         return None
+        
+    #     self.next_token()
+
+    #     if self._current_token.type != TokenType.LPAREN:
+    #         self._error_handler.report_syntax_error(
+    #             self._current_token, 
+    #             "Expected '(' after 'while'."
+    #         )
+    #     else:
+    #         self.next_token()
+
+    #     expression = self._try_parse_expression()
+
+    #     if expression is None:
+    #         self._error_handler.report_syntax_error(
+    #             self._current_token,
+    #             "Expected expression costam dopisac trzeba jeszcze"
+    #         )
+    #         # 
+    #         raise Exception("Missing expression in while statement.")
+        
+    #     if self._current_token.type != TokenType.RPAREN:
+    #         self._error_handler.report_syntax_error(
+    #             self.current_token,
+    #             "Expected ')' after condition"
+    #         )
+    #     else:
+    #         self.next_token()
+
+    #     block = self._try_parse_block()
+
+    #     if block is None:
+    #         self._error_handler.report_syntax_error(
+    #             self.current_token,
+    #             "Tutaj tez trzeba dac jakis komunikat i guess"
+    #         )
+    #         raise Exception("Missing block in while statement.")
+
+    #     return WhileStatement(tutaj dac jakies lepsze argumenty)
