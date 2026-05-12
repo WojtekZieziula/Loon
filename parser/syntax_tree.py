@@ -320,7 +320,7 @@ class IdentifierExpression(Expression):
 
 @dataclass 
 class FunctionCallExpression(Expression):
-    position: Position; name: str; arguments: List[Expression]
+    position: Position; callee: Expression; arguments: List[Expression]
     def accept(self, visitor: 'Visitor') -> Any: return visitor.visit_FunctionCallExpression(self)
 
 @dataclass 
