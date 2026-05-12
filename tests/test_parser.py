@@ -27,7 +27,152 @@ class TestParserUnit(unittest.TestCase):
     def _create_token(self, token_type: TokenType, value: any = "") -> Token:
         """Helper to create dummy tokens with default positions to keep tests clean."""
         return Token(type=token_type, value=value, line=1, column=1, offset=0)
-    
+
+    # =========================================================================
+    # TESTS FOR: _try_parse_arguments
+    # =========================================================================
+
+    def test_try_parse_arguments_empty(self):
+        """Test parsing an empty list of arguments."""
+        tokens = [
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_arguments()
+        
+        self.assertEqual(result, [])
+        self.assertEqual(parser._current_token.type, TokenType.RPAREN)
+
+    def test_try_parse_arguments_single(self):
+        """Test parsing a single argument without any commas."""
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 42),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_arguments()
+        
+        self.assertEqual(len(result), 1)
+        self.assertIsInstance(result[0], IntLiteralExpression)
+        self.assertEqual(result[0].value, 42)
+        self.assertEqual(parser._current_token.type, TokenType.RPAREN)
+
+    def test_try_parse_arguments_multiple(self):
+        """Test parsing multiple comma-separated arguments."""
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 1),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.INT_LITERAL, 2),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.INT_LITERAL, 3),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_arguments()
+        
+        self.assertEqual(len(result), 3)
+        self.assertEqual(result[0].value, 1)
+        self.assertEqual(result[1].value, 2)
+        self.assertEqual(result[2].value, 3)
+        self.assertEqual(parser._current_token.type, TokenType.RPAREN)
+
+    def test_try_parse_arguments_missing_expression_after_comma(self):
+        """Test that a missing expression after a comma raises a fatal syntax error."""
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 1),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_arguments()
+            
+        self.assertTrue(error_handler.has_errors())
+        error_msg = error_handler.errors[0]
+        self.assertIn("Expected expression after ','.", error_msg)
+
+    def test_try_parse_arguments_missing_comma_stops_parsing(self):
+        """Test that missing a comma stops the argument collection, leaving the next token unconsumed."""
+        # foo(1 2)" -> no comma between arguments
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 1),
+            self._create_token(TokenType.INT_LITERAL, 2),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_arguments()
+        
+        self.assertEqual(len(result), 1)
+        self.assertEqual(result[0].value, 1)
+        
+        self.assertEqual(parser._current_token.type, TokenType.INT_LITERAL)
+        self.assertEqual(parser._current_token.value, 2)
+
+    def test_try_parse_arguments_complex_expression(self):
+        """Test parsing arguments that are complex expressions."""
+        tokens = [
+            # 1 + 2
+            self._create_token(TokenType.INT_LITERAL, 1),
+            self._create_token(TokenType.PLUS, "+"),
+            self._create_token(TokenType.INT_LITERAL, 2),
+            
+            self._create_token(TokenType.COMMA, ","),
+            
+            # variable.method(x)
+            self._create_token(TokenType.IDENTIFIER, "variable"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "method"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.IDENTIFIER, "x"),
+            self._create_token(TokenType.RPAREN, ")"),
+            
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_arguments()
+        
+        self.assertEqual(len(result), 2)
+        
+        # first argument: AdditionExpression
+        self.assertIsInstance(result[0], AdditionExpression)
+        self.assertEqual(result[0].left.value, 1)
+        self.assertEqual(result[0].right.value, 2)
+        
+        # class MethodCallExpression(Expression):
+        #    position: Position; object_expr: Expression; method_name: str; arguments: List[Expression]
+
+        # second argument: MethodCallExpression
+        self.assertIsInstance(result[1], MethodCallExpression)
+        self.assertEqual(result[1].method_name, "method")
+        
+        # verify the object being called (variable)
+        self.assertIsInstance(result[1].object_expr, IdentifierExpression)
+        self.assertEqual(result[1].object_expr.name, "variable")
+        
+        # verify the argument inside the method call (x)
+        self.assertEqual(len(result[1].arguments), 1)
+        self.assertIsInstance(result[1].arguments[0], IdentifierExpression)
+        self.assertEqual(result[1].arguments[0].name, "x")
+        
+        # the parser should stop exactly at the main closing parenthesis
+        self.assertEqual(parser._current_token.type, TokenType.RPAREN)
+
+    # =========================================================================
+    # TESTS FOR: _try_parse_literal
+    # =========================================================================
+
     def _assert_literal_parsing(self, token_type: TokenType, token_value, expected_class, expected_ast_value):
         """Helper for testing standard literal parsing."""
         tokens = [
