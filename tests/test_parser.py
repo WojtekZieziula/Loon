@@ -29,6 +29,100 @@ class TestParserUnit(unittest.TestCase):
         return Token(type=token_type, value=value, line=1, column=1, offset=0)
 
     # =========================================================================
+    # TESTS FOR: _try_parse_base_expr
+    # =========================================================================
+
+    def test_try_parse_base_expr_routes_correctly(self):
+        """Test that base_expr correctly routes to literal, parenthesized, type instantiation, and identifier."""
+        
+        parser_lit, _ = self._create_parser([
+            self._create_token(TokenType.INT_LITERAL, 99),
+            self._create_token(TokenType.EOF)
+        ])
+        self.assertIsInstance(parser_lit._try_parse_base_expr(), IntLiteralExpression)
+
+        parser_paren, _ = self._create_parser([
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.INT_LITERAL, 99),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ])
+        self.assertIsInstance(parser_paren._try_parse_base_expr(), IntLiteralExpression)
+
+        parser_type, _ = self._create_parser([
+            self._create_token(TokenType.ERROR, "Error"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ])
+        self.assertIsInstance(parser_type._try_parse_base_expr(), TypeInstantiationExpression)
+
+        parser_id, _ = self._create_parser([
+            self._create_token(TokenType.IDENTIFIER, "my_var"),
+            self._create_token(TokenType.EOF)
+        ])
+        self.assertIsInstance(parser_id._try_parse_base_expr(), IdentifierExpression)
+
+    def test_try_parse_base_expr_returns_none(self):
+        """Test that base_expr returns None when no alternatives match."""
+        tokens = [
+            self._create_token(TokenType.PLUS, "+"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_base_expr()
+        
+        self.assertIsNone(result)
+        self.assertEqual(parser._current_token.type, TokenType.PLUS)
+
+    # =========================================================================
+    # TESTS FOR: _try_parse_parenthesized_expression
+    # =========================================================================
+
+    def test_try_parse_parenthesized_expression_returns_none(self):
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 444),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_parenthesized_expression()
+        
+        self.assertIsNone(result)
+        self.assertEqual(parser._current_token.type, TokenType.INT_LITERAL)
+
+    def test_try_parse_parenthesized_expression_valid(self):
+        tokens = [
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.INT_LITERAL, 612),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_parenthesized_expression()
+        
+        self.assertIsInstance(result, IntLiteralExpression)
+        self.assertEqual(result.value, 612)
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_parenthesized_expression_missing_rparen(self):
+        """Test that missing a closing parenthesis raises an exception."""
+        tokens = [
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.INT_LITERAL, 20),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_parenthesized_expression()
+            
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Expected ')'", error_handler.errors[0])
+
+    # =========================================================================
     # TESTS FOR: _try_parse_identifier_or_call
     # =========================================================================
 
