@@ -1,7 +1,10 @@
 import unittest
+import io
+import contextlib
 from lexer.tokens import TokenType
 from lexer.lexer import Lexer
 from lexer.stream_reader import StreamReader
+from config import LexerConfig
 
 class TestLexer(unittest.TestCase):
     def assert_next_token(self, lexer: Lexer, expected_type: TokenType, expected_value=None):
@@ -44,9 +47,18 @@ class TestLexer(unittest.TestCase):
             f"Expected offset {expected_offset}, got {token.offset} for token {repr(token.value)}"
         )
 
+    @contextlib.contextmanager
+    def create_reader(self, text: str):
+        stream = io.StringIO(text)
+        reader = StreamReader(stream)
+        try:
+            yield reader
+        finally:
+            stream.close()
+
     def test_line_and_column_tracking(self):
         source_code = "var1\r\n    var2\n\nvar3"
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
 
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "var1", 1, 1, 0)
@@ -56,27 +68,27 @@ class TestLexer(unittest.TestCase):
 
     def test_whitespace_skip(self):
         # Whitespace only
-        with StreamReader.from_string("   \n \t \t \r \n  ") as reader:
+        with self.create_reader("   \n \t \t \r \n  ") as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 4, 3, 14)
 
         # Trailing whitespace
-        with StreamReader.from_string("var2   \t \n \n") as reader:
+        with self.create_reader("var2   \t \n \n") as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "var2", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 3, 1, 12)
 
         messy_code = "a \n \t  # some comment\n\n  # \n \t b"
-        with StreamReader.from_string(messy_code) as reader:
+        with self.create_reader(messy_code) as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "a", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, " some comment", 2, 5, 7)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, " ", 4, 3, 25)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "b", 5, 4, 31)
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 5, 5, 32)
-        
+
     def test_comment_interrupted_by_eof(self):
-        with StreamReader.from_string("var1 = 10 # end") as reader:
+        with self.create_reader("var1 = 10 # end") as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "var1", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.ASSIGN, "=", 1, 6, 5)
@@ -85,31 +97,30 @@ class TestLexer(unittest.TestCase):
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 1, 16, 15)
 
     def test_empty_and_concatenated_comments(self):
-        with StreamReader.from_string("#\n##\n#\nvar3") as reader:
+        with self.create_reader("#\n##\n#\nvar3") as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, "", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, "#", 2, 1, 2)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, "", 3, 1, 5)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "var3", 4, 1, 7)
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 4, 5, 11)
-
+            
     def test_comment_length_limits(self):
-        temp_lexer = Lexer(StreamReader.from_string(""))
-        limit = temp_lexer.config.max_comment_length
+        limit = LexerConfig().max_comment_length
 
         comment_content = "a" * limit
         source = "#" + comment_content
 
-        with StreamReader.from_string(source) as reader:
+        with self.create_reader(source) as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, comment_content, 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 1, limit + 2, limit + 1)
 
         too_long_content = comment_content + "a"
         too_long_source = "#" + too_long_content
-        expected_overflow_column = limit + 2            # +2 because comment content is starting at column 2
+        expected_overflow_column = limit + 2
 
-        with StreamReader.from_string(too_long_source) as reader:
+        with self.create_reader(too_long_source) as reader:
             lexer = Lexer(reader)
 
             expected_error_regex = rf"\[Lexical Error\] Line 1, Column {expected_overflow_column}: Comment exceeds maximum length"
@@ -121,46 +132,46 @@ class TestLexer(unittest.TestCase):
         content = r' if \r\n "żółć" \\\ \x {} \t @ ^&()'
         source = '#' + content
 
-        with StreamReader.from_string(source) as reader:
+        with self.create_reader(source) as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, content, 1, 1, 0)
 
         content = ' if \t "żółć" { } ' 
         source = "#" + content
 
-        with StreamReader.from_string(source) as reader:
+        with self.create_reader(source) as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, content, 1, 1, 0)
-
+    
     def test_comment_inside_quotes(self):
-        with StreamReader.from_string('"text # not a comment" # real comment') as reader:
+        with self.create_reader('"text # not a comment" # real comment') as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.STRING_LITERAL, "text # not a comment", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, " real comment", 1, 24, 23)
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 1, 38, 37)
 
     def test_dollar_sign_splits_alphanumeric_identifiers(self):
-        with StreamReader.from_string("my_$variable") as reader:
+        with self.create_reader("my_$variable") as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "my_", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "$", 1, 4, 3)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "variable", 1, 5, 4)
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 1, 13, 12)
 
-        with StreamReader.from_string("$Variable2") as reader:
+        with self.create_reader("$Variable2") as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "$", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "Variable2", 1, 2, 1)
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 1, 11, 10)
 
-        with StreamReader.from_string("variable$") as reader:
+        with self.create_reader("variable$") as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "variable", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "$", 1, 9, 8)
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 1, 10, 9)
 
     def test_dollar_sign_with_punctuation_and_operators(self):
-        with StreamReader.from_string("($.size > 10)") as reader:
+        with self.create_reader("($.size > 10)") as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.LPAREN, "(", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "$", 1, 2, 1)
@@ -172,7 +183,7 @@ class TestLexer(unittest.TestCase):
             self.assert_next_token_with_pos(lexer, TokenType.EOF, "", 1, 14, 13)
 
     def test_multiple_consecutive_dollar_signs(self):
-        with StreamReader.from_string("$$$") as reader:
+        with self.create_reader("$$$") as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "$", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.IDENTIFIER, "$", 1, 2, 1)
@@ -181,7 +192,7 @@ class TestLexer(unittest.TestCase):
 
     def test_dollar_sign_ignored_inside_strings_and_comments(self):
         code = '"cost: $100" # $ is ignored\n$'
-        with StreamReader.from_string(code) as reader:
+        with self.create_reader(code) as reader:
             lexer = Lexer(reader)
             self.assert_next_token_with_pos(lexer, TokenType.STRING_LITERAL, "cost: $100", 1, 1, 0)
             self.assert_next_token_with_pos(lexer, TokenType.COMMENT, " $ is ignored", 1, 14, 13)
@@ -190,7 +201,7 @@ class TestLexer(unittest.TestCase):
 
     def test_basic_identifiers_and_keywords(self):
         source_code = "my_variable123 if int true false float Error Fileset Directory and or is enum"
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.IDENTIFIER, "my_variable123")
             self.assert_next_token(lexer, TokenType.IF, "if")
@@ -208,7 +219,7 @@ class TestLexer(unittest.TestCase):
 
     def test_keywords_case_sensitivity_and_embedded_keywords(self):
         source_code = "IF True Int if_var true123"
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
 
             self.assert_next_token(lexer, TokenType.IDENTIFIER, "IF")
@@ -219,17 +230,16 @@ class TestLexer(unittest.TestCase):
             self.assert_next_token(lexer, TokenType.EOF)
 
     def test_identifier_length_limit(self):
-        temp_lexer = Lexer(StreamReader.from_string(""))
-        limit = temp_lexer.config.max_identifier_length
+        limit = LexerConfig().max_identifier_length
 
         valid_id = "a" * limit
-        with StreamReader.from_string(valid_id) as reader:
+        with self.create_reader(valid_id) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.IDENTIFIER, valid_id)
 
         invalid_id = "a" * (limit + 1)
         expected_overflow_column = limit + 1
-        with StreamReader.from_string(invalid_id) as reader:
+        with self.create_reader(invalid_id) as reader:
             lexer = Lexer(reader)
             
             expected_error_regex = rf"\[Lexical Error\] Line 1, Column {expected_overflow_column}: Identifier exceeds maximum length"
@@ -239,7 +249,7 @@ class TestLexer(unittest.TestCase):
 
     def test_invalid_identifier_starts_and_illegal_characters(self):
         # '@' is not allowed
-        with StreamReader.from_string("my_var @ another_var") as reader:
+        with self.create_reader("my_var @ another_var") as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.IDENTIFIER, "my_var")
             
@@ -248,7 +258,7 @@ class TestLexer(unittest.TestCase):
                 lexer.get_next_token()
 
         # identifier starts with '_'
-        with StreamReader.from_string("_badVar") as reader:
+        with self.create_reader("_badVar") as reader:
             lexer = Lexer(reader)
             
             expected_error_regex = r"\[Lexical Error\] Line 1, Column 1: Unexpected character '_'"
@@ -256,7 +266,7 @@ class TestLexer(unittest.TestCase):
                 lexer.get_next_token()
 
         # identifier starts with a number
-        with StreamReader.from_string("123badVar if") as reader:
+        with self.create_reader("123badVar if") as reader:
             lexer = Lexer(reader)
             
             self.assert_next_token(lexer, TokenType.INT_LITERAL, 123)
@@ -266,7 +276,7 @@ class TestLexer(unittest.TestCase):
 
     def test_all_operators(self):
         source_code = "= == + += - -= * *= / /= < <= > >= ! !="
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.ASSIGN, "=")
             self.assert_next_token(lexer, TokenType.EQ, "==")
@@ -288,7 +298,7 @@ class TestLexer(unittest.TestCase):
 
     def test_operators_maximal_munch(self):
         source_code = "=> =< +== !=== >=> ++--"
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.ASSIGN, "=")
             self.assert_next_token(lexer, TokenType.GREATER, ">")
@@ -308,7 +318,7 @@ class TestLexer(unittest.TestCase):
 
     def test_operators_no_spaces(self):
         source_code = "if(x>=-10.5){y+=1;}"
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.IF, "if")
             self.assert_next_token(lexer, TokenType.LPAREN, "(")
@@ -327,7 +337,7 @@ class TestLexer(unittest.TestCase):
 
     def test_punctuation_tokens_isolated(self):
         source_code = "( ) { } , ; ."
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.LPAREN, "(")
             self.assert_next_token(lexer, TokenType.RPAREN, ")")
@@ -341,7 +351,7 @@ class TestLexer(unittest.TestCase):
     def test_standard_numbers(self):
         """Tests standard integer and float tokenization, including valid zero handling."""
         source_code = "0 123 3.14 0.005 0.0"
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
 
             self.assert_next_token(lexer, TokenType.INT_LITERAL, 0)
@@ -353,7 +363,7 @@ class TestLexer(unittest.TestCase):
 
     def test_number_edge_dots_and_multiple_dots(self):
         source_code = ".5 3. 3.14.15"
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             
             self.assert_next_token(lexer, TokenType.DOT, ".")
@@ -370,7 +380,7 @@ class TestLexer(unittest.TestCase):
 
     def test_leading_zero_raises_exception(self):
         source_code = "000123"
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             expected_error_regex = r"\[Lexical Error\] Line 1, Column 2: Invalid numeric literal\. Numbers cannot have leading zeros"
             with self.assertRaisesRegex(ValueError, expected_error_regex):
@@ -378,7 +388,7 @@ class TestLexer(unittest.TestCase):
 
     def test_number_multiple_dots_are_split(self):
         source_code = "3.14.15"
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.FLOAT_LITERAL, 3.14)
             self.assert_next_token(lexer, TokenType.DOT, ".")
@@ -386,32 +396,30 @@ class TestLexer(unittest.TestCase):
             self.assert_next_token(lexer, TokenType.EOF, "")
 
     def test_integer_max_value_limit(self):
-        temp_lexer = Lexer(StreamReader.from_string(""))
-        max_int = temp_lexer.config.max_int_value
+        max_int = LexerConfig().max_int_value
         
         valid_int_str = str(max_int)
-        with StreamReader.from_string(valid_int_str) as reader:
+        with self.create_reader(valid_int_str) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.INT_LITERAL, max_int)
             
         invalid_int_str = str(max_int + 1)
         overflow_column = len(invalid_int_str)
         
-        with StreamReader.from_string(invalid_int_str) as reader:
+        with self.create_reader(invalid_int_str) as reader:
             lexer = Lexer(reader)
             expected_error_regex = rf"\[Lexical Error\] Line 1, Column {overflow_column}: Integer literal exceeds maximum allowed value"
             with self.assertRaisesRegex(ValueError, expected_error_regex):
                 lexer.get_next_token()
 
     def test_float_significant_digits_limit(self):
-        temp_lexer = Lexer(StreamReader.from_string(""))
-        max_digits = temp_lexer.config.max_significant_digits
+        max_digits = LexerConfig().max_significant_digits
         
         int_part = "1"
         frac_part_valid = "4" * (max_digits - len(int_part))
         valid_float_str = f"{int_part}.{frac_part_valid}"
         
-        with StreamReader.from_string(valid_float_str) as reader:
+        with self.create_reader(valid_float_str) as reader:
             lexer = Lexer(reader)
             token = lexer.get_next_token()
             self.assertEqual(token.type, TokenType.FLOAT_LITERAL)
@@ -420,7 +428,7 @@ class TestLexer(unittest.TestCase):
         invalid_float_str = valid_float_str + "3"
         overflow_column = len(invalid_float_str)
         
-        with StreamReader.from_string(invalid_float_str) as reader:
+        with self.create_reader(invalid_float_str) as reader:
             lexer = Lexer(reader)
             expected_error_regex = rf"\[Lexical Error\] Line 1, Column {overflow_column}: Floating point literal exceeds maximum precision"
             with self.assertRaisesRegex(ValueError, expected_error_regex):
@@ -428,7 +436,7 @@ class TestLexer(unittest.TestCase):
 
     def test_strings_valid_escapes(self):
         source_code = r'"" "abc" "a\nb\tc\"d\\e"'
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             expected_escaped_string = "a\nb\tc\"d\\e"
             self.assert_next_token(lexer, TokenType.STRING_LITERAL, "")
@@ -438,7 +446,7 @@ class TestLexer(unittest.TestCase):
 
     def test_string_invalid_escape_sequence(self):
         source_code = r'"hello \q world"'
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             expected_error_regex = r"\[Lexical Error\] Line 1, Column 9: Invalid escape sequence '\\q'"
             with self.assertRaisesRegex(ValueError, expected_error_regex):
@@ -446,7 +454,7 @@ class TestLexer(unittest.TestCase):
 
     def test_string_unterminated_by_newline(self):
         source_code = '"first line\nsecond line"'
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             expected_error_regex = r"\[Lexical Error\] Line 1, Column 12: Unterminated string."
             with self.assertRaisesRegex(ValueError, expected_error_regex):
@@ -454,26 +462,25 @@ class TestLexer(unittest.TestCase):
 
     def test_string_unterminated_by_eof(self):
         source_code = '"never closed'
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             with self.assertRaisesRegex(ValueError, r"\[Lexical Error\] Line 1, Column 14: Unterminated string."):
                 lexer.get_next_token()
 
     def test_string_unterminated_by_eof_after_escape(self):
         source_code = '"a\\'
-        with StreamReader.from_string(source_code) as reader:
+        with self.create_reader(source_code) as reader:
             lexer = Lexer(reader)
             with self.assertRaisesRegex(ValueError, r"\[Lexical Error\] Line 1, Column 4: Invalid escape sequence"):
                 lexer.get_next_token()
 
     def test_string_length_limit(self):
-        temp_lexer = Lexer(StreamReader.from_string(""))
-        limit = temp_lexer.config.max_string_length
+        limit = LexerConfig().max_string_length
 
         valid_content = "a" * limit
         valid_source = f'"{valid_content}"'
         
-        with StreamReader.from_string(valid_source) as reader:
+        with self.create_reader(valid_source) as reader:
             lexer = Lexer(reader)
             self.assert_next_token(lexer, TokenType.STRING_LITERAL, valid_content)
 
@@ -481,7 +488,7 @@ class TestLexer(unittest.TestCase):
         invalid_source = f'"{invalid_content}"'
         
         overflow_column = limit + 2
-        with StreamReader.from_string(invalid_source) as reader:
+        with self.create_reader(invalid_source) as reader:
             lexer = Lexer(reader)
             
             expected_error_regex = rf"\[Lexical Error\] Line 1, Column {overflow_column}: String literal exceeds maximum length"

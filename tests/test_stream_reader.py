@@ -1,6 +1,6 @@
 import unittest
-import os
-import tempfile
+import io
+import contextlib
 from lexer.stream_reader import StreamReader, ETX
 
 class TestStreamReader(unittest.TestCase):
@@ -24,8 +24,17 @@ class TestStreamReader(unittest.TestCase):
             f"Expected offset {expected_offset}, got {reader.offset}"
         )
 
+    @contextlib.contextmanager
+    def create_reader(self, text: str):
+        stream = io.StringIO(text)
+        reader = StreamReader(stream)
+        try:
+            yield reader
+        finally:
+            stream.close()
+
     def test_basic_character_iteration(self):
-        with StreamReader.from_string("abc") as reader:
+        with self.create_reader("abc") as reader:
             self.assert_reader_state(reader, 'a', 1, 1, 0)
             
             reader.advance()
@@ -35,14 +44,14 @@ class TestStreamReader(unittest.TestCase):
             self.assert_reader_state(reader, 'c', 1, 3, 2)
 
     def test_empty_string(self):
-        with StreamReader.from_string("") as reader:
+        with self.create_reader("") as reader:
             self.assert_reader_state(reader, ETX, 1, 1, 0)
 
             reader.advance()
             self.assert_reader_state(reader, ETX, 1, 1, 0)
 
     def test_eof_handling(self):
-        with StreamReader.from_string("a") as reader:
+        with self.create_reader("a") as reader:
             self.assert_reader_state(reader, 'a', 1, 1, 0)
             
             reader.advance()
@@ -52,7 +61,7 @@ class TestStreamReader(unittest.TestCase):
             self.assert_reader_state(reader, ETX, 1, 2, 1)
 
     def test_newline_variations_handling(self):
-        with StreamReader.from_string("\r\na\r\n\rb\n\rc") as reader:
+        with self.create_reader("\r\na\r\n\rb\n\rc") as reader:
             self.assert_reader_state(reader, '\n', 1, 1, 0)
 
             reader.advance()
@@ -80,7 +89,7 @@ class TestStreamReader(unittest.TestCase):
             self.assert_reader_state(reader, ETX, 6, 2, 10)
 
     def test_carriage_return_at_eof(self):
-        with StreamReader.from_string("a\r") as reader:
+        with self.create_reader("a\r") as reader:
             self.assert_reader_state(reader, 'a', 1, 1, 0)
             
             reader.advance()
@@ -91,7 +100,7 @@ class TestStreamReader(unittest.TestCase):
 
     def test_multi_byte_character_offsets(self):
         """Tests if offset is accurately tracked for multi-byte UTF-8 characters."""
-        with StreamReader.from_string("aą🀅b") as reader:
+        with self.create_reader("aą🀅b") as reader:
             self.assert_reader_state(reader, 'a', 1, 1, 0)
             
             reader.advance()
@@ -107,7 +116,7 @@ class TestStreamReader(unittest.TestCase):
             self.assert_reader_state(reader, ETX, 1, 5, 8)
 
     def test_peek(self):
-        with StreamReader.from_string("ąbcć") as reader:
+        with self.create_reader("ąbcć") as reader:
             self.assert_reader_state(reader, 'ą', 1, 1, 0)
 
             for _ in range(10):
@@ -119,7 +128,7 @@ class TestStreamReader(unittest.TestCase):
             self.assert_reader_state(reader, 'b', 1, 2, 2)
 
     def test_peek_at_eof(self):
-        with StreamReader.from_string("z") as reader:
+        with self.create_reader("z") as reader:
             self.assert_reader_state(reader, 'z', 1, 1, 0)
             
             reader.advance()
@@ -129,40 +138,3 @@ class TestStreamReader(unittest.TestCase):
             
             reader.advance()
             self.assert_reader_state(reader, ETX, 1, 2, 1)
-
-    def test_from_file_and_context_manager(self):
-        # create temporary file
-        with tempfile.NamedTemporaryFile(delete=False, mode='w', encoding='utf-8') as temp_file:
-            temp_file.write("File content\r\nEnd")
-            temp_path = temp_file.name
-
-        try:
-            with StreamReader.from_file(temp_path) as reader:
-                stream_reference = reader.stream
-                self.assertFalse(stream_reference.closed)
-                
-            self.assertTrue(stream_reference.closed)
-            
-        finally:
-            os.remove(temp_path)
-
-    def test_from_file_not_found(self):
-        with self.assertRaises(FileNotFoundError):
-            StreamReader.from_file("does_not_exist.loon")
-        
-    def test_destructor_closes_file_stream(self):
-        with tempfile.NamedTemporaryFile(delete=False, mode='w', encoding='utf-8') as temp_file:
-            temp_file.write("test data")
-            temp_path = temp_file.name
-
-        try:
-            reader = StreamReader.from_file(temp_path)
-            file_stream = reader.stream
-            self.assertFalse(file_stream.closed)
-            
-            del reader
-            self.assertTrue(file_stream.closed)
-            
-        finally:
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
