@@ -29,6 +29,95 @@ class TestParserUnit(unittest.TestCase):
         return Token(type=token_type, value=value, line=1, column=1, offset=0)
 
     # =========================================================================
+    # TESTS FOR: _try_parse_identifier_or_call
+    # =========================================================================
+
+    def test_try_parse_identifier_or_call_returns_none(self):
+        """Test that it returns None when the token is not an identifier."""
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 42),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_identifier_or_call()
+        
+        self.assertIsNone(result)
+        self.assertEqual(parser._current_token.type, TokenType.INT_LITERAL)
+
+    def test_try_parse_identifier_or_call_identifier_only(self):
+        """Test parsing a simple identifier (variable access)."""
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "my_var"),
+            self._create_token(TokenType.DOT, "."), 
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_identifier_or_call()
+        
+        self.assertIsInstance(result, IdentifierExpression)
+        self.assertEqual(result.name, "my_var")
+        self.assertEqual(parser._current_token.type, TokenType.DOT)
+
+    def test_try_parse_identifier_or_call_empty_args(self):
+        """Test parsing a function call with no arguments."""
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "my_func"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_identifier_or_call()
+        
+        self.assertIsInstance(result, FunctionCallExpression)
+        self.assertIsInstance(result.callee, IdentifierExpression)
+        self.assertEqual(result.callee.name, "my_func")
+        self.assertEqual(len(result.arguments), 0)
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_identifier_or_call_with_args(self):
+        """Test parsing a function call with arguments."""
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "print"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.INT_LITERAL, 42),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_identifier_or_call()
+        
+        self.assertIsInstance(result, FunctionCallExpression)
+        self.assertIsInstance(result.callee, IdentifierExpression)
+        self.assertEqual(result.callee.name, "print")
+        self.assertEqual(len(result.arguments), 1)
+        
+        self.assertIsInstance(result.arguments[0], IntLiteralExpression)
+        self.assertEqual(result.arguments[0].value, 42)
+        
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_identifier_or_call_missing_rparen(self):
+        """Test that missing ')' after function arguments raises a syntax error."""
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "foo"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.INT_LITERAL, 1),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_identifier_or_call()
+            
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Expected ')' after arguments for function 'foo'.", error_handler.errors[0])
+
+    # =========================================================================
     # TESTS FOR: _try_parse_type_instantiation
     # =========================================================================
 
