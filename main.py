@@ -50,8 +50,6 @@ def main():
         }
     }
     """
-    
-    print("Starting syntax analysis...\n")
 
     try:
         with io.StringIO(code) as stream:
@@ -66,7 +64,7 @@ def main():
                 print("--- Syntax errors found ---")
                 error_handler.print_errors()
             else:
-                print("--- Document Tree ---\n")
+                print("--- Objects Tree ---\n")
                 printer = TreePrinterVisitor()
                 printer.visit(ast)
                 
