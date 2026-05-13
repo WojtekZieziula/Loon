@@ -810,7 +810,7 @@ literal             = int_literal
 #### 9.3. Przykładowy skrypt
 
 ```
-LogLevel {
+enum LogLevel {
     INFO,           # domyślnie 0
     CRITICAL        # domyślnie 1
 }
