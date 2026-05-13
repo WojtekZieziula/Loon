@@ -29,6 +29,212 @@ class TestParserUnit(unittest.TestCase):
         return Token(type=token_type, value=value, line=1, column=1, offset=0)
 
     # =========================================================================
+    # TESTS FOR: _try_parse_unary
+    # =========================================================================
+
+    def test_try_parse_unary_no_operator(self):
+        """Test parsing an expression without any unary operators."""
+        tokens = [
+            self._create_token(TokenType.TRUE, True),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_unary()
+        
+        self.assertIsInstance(result, BoolLiteralExpression)
+        self.assertEqual(result.value, True)
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_unary_single_minus(self):
+        """Test parsing a single arithmetic negation."""
+        # -41
+        tokens = [
+            self._create_token(TokenType.MINUS, "-"),
+            self._create_token(TokenType.INT_LITERAL, 41),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_unary()
+        
+        self.assertIsInstance(result, ArithmeticNegationExpression)
+        self.assertIsInstance(result.operand, IntLiteralExpression)
+        self.assertEqual(result.operand.value, 41)
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_unary_single_not(self):
+        """Test parsing a single logical negation."""
+        # !true
+        tokens = [
+            self._create_token(TokenType.NOT, "!"),
+            self._create_token(TokenType.TRUE, True),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_unary()
+        
+        self.assertIsInstance(result, LogicalNotExpression)
+        self.assertIsInstance(result.operand, BoolLiteralExpression)
+        self.assertTrue(result.operand.value)
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_unary_multiple_operators(self):
+        """Test parsing chained unary operators using recursion (e.g., '!!true')."""
+        tokens = [
+            self._create_token(TokenType.NOT, "!"),
+            self._create_token(TokenType.NOT, "!"),
+            self._create_token(TokenType.TRUE, True),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_unary()
+        
+        # outer negation
+        self.assertIsInstance(result, LogicalNotExpression)
+        
+        # inner negation
+        inner_not = result.operand
+        self.assertIsInstance(inner_not, LogicalNotExpression)
+        
+        # base expression
+        self.assertIsInstance(inner_not.operand, BoolLiteralExpression)
+        self.assertTrue(inner_not.operand.value)
+
+    def test_try_parse_unary_mixed_operators(self):
+        """Test parsing chained unary operators of different types (e.g., '!-42')."""
+        tokens = [
+            self._create_token(TokenType.NOT, "!"),
+            self._create_token(TokenType.MINUS, "-"),
+            self._create_token(TokenType.INT_LITERAL, 997),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_unary()
+        
+        # outer operator should be logical NOT
+        self.assertIsInstance(result, LogicalNotExpression)
+        
+        # inner operator should be arithmetic MINUS
+        inner_minus = result.operand
+        self.assertIsInstance(inner_minus, ArithmeticNegationExpression)
+        
+        # base expression should be the integer 997
+        self.assertIsInstance(inner_minus.operand, IntLiteralExpression)
+        self.assertEqual(inner_minus.operand.value, 997)
+
+    def test_try_parse_unary_missing_expression(self):
+        """Test that a missing expression after a unary operator raises a fatal syntax error."""
+        tokens = [
+            self._create_token(TokenType.MINUS, "-"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_unary()
+            
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Expected expression after '-'.", error_handler.errors[0])
+
+    # =========================================================================
+    # TESTS FOR: _try_parse_cast
+    # =========================================================================
+
+    def test_try_parse_cast_returns_none(self):
+        """Test that it returns None if there is no valid postfix expression."""
+        tokens = [
+            self._create_token(TokenType.SEMICOLON, ";"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_cast()
+        
+        self.assertIsNone(result)
+        self.assertEqual(parser._current_token.type, TokenType.SEMICOLON)
+
+    def test_try_parse_cast_no_cast(self):
+        """Test parsing an expression without any 'as' keyword."""
+        tokens = [
+            self._create_token(TokenType.STRING_LITERAL, "32190"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_cast()
+        
+        self.assertIsInstance(result, StringLiteralExpression)
+        self.assertEqual(result.value, "32190")
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_cast_single(self):
+        """Test parsing a single cast expression."""
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 918),
+            self._create_token(TokenType.AS, "as"),
+            self._create_token(TokenType.FLOAT, "float"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_cast()
+        
+        self.assertIsInstance(result, CastExpression)
+        
+        self.assertIsInstance(result.operand, IntLiteralExpression)
+        self.assertEqual(result.operand.value, 918)
+        
+        self.assertEqual(result.target_type, "float")
+        
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_cast_multiple(self):
+        """Test parsing chained cast expressions."""
+        tokens = [
+            self._create_token(TokenType.STRING_LITERAL, "500.2"),
+            self._create_token(TokenType.AS, "as"),
+            self._create_token(TokenType.FLOAT, "float"),
+            self._create_token(TokenType.AS, "as"),
+            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_cast()
+        
+        # outer cast should be '... as int'
+        self.assertIsInstance(result, CastExpression)
+        self.assertEqual(result.target_type, "int")
+        
+        # inner cast should be '... as float'
+        inner_cast = result.operand
+        self.assertIsInstance(inner_cast, CastExpression)
+        self.assertEqual(inner_cast.target_type, "float")
+        
+        # base expression should be the string
+        self.assertIsInstance(inner_cast.operand, StringLiteralExpression)
+        self.assertEqual(inner_cast.operand.value, "500.2")
+
+    def test_try_parse_cast_missing_type(self):
+        """Test that a missing type after 'as' raises a fatal syntax error."""
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 11),
+            self._create_token(TokenType.AS, "as"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_cast()
+            
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Expected type after 'as'.", error_handler.errors[0])
+
+    # =========================================================================
     # TESTS FOR: _try_parse_postfix
     # =========================================================================
 
@@ -657,7 +863,6 @@ class TestParserUnit(unittest.TestCase):
         self.assertIsInstance(result[1].arguments[0], IdentifierExpression)
         self.assertEqual(result[1].arguments[0].name, "x")
         
-        # the parser should stop exactly at the main closing parenthesis
         self.assertEqual(parser._current_token.type, TokenType.RPAREN)
 
     # =========================================================================
