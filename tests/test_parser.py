@@ -29,6 +29,226 @@ class TestParserUnit(unittest.TestCase):
         return Token(type=token_type, value=value, line=1, column=1, offset=0)
 
     # =========================================================================
+    # TESTS FOR: _try_parse_postfix
+    # =========================================================================
+
+    def test_try_parse_postfix_returns_none_if_no_base_expr(self):
+        """Test that it returns None if base_expr cannot be parsed."""
+        tokens = [
+            self._create_token(TokenType.PLUS, "+"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_postfix()
+        
+        self.assertIsNone(result)
+        self.assertEqual(parser._current_token.type, TokenType.PLUS)
+
+    def test_try_parse_postfix_base_expr_only(self):
+        """Test parsing only a base expression without any dots."""
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "my_var"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_postfix()
+        
+        self.assertIsInstance(result, IdentifierExpression)
+        self.assertEqual(result.name, "my_var")
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_postfix_single_property_access(self):
+        """Test parsing a single property access."""
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "object"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "prop"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_postfix()
+        
+        self.assertIsInstance(result, PropertyAccessExpression)
+        self.assertEqual(result.property_name, "prop")
+        
+        self.assertIsInstance(result.object_expr, IdentifierExpression)
+        self.assertEqual(result.object_expr.name, "object")
+        
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_postfix_multiple_property_access(self):
+        """Test parsing multiple property accesses in a row."""
+        # a.b.c
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "a"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "b"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "c"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_postfix()
+        
+        # outer expression should be '.c'
+        self.assertIsInstance(result, PropertyAccessExpression)
+        self.assertEqual(result.property_name, "c")
+        
+        # inner expression should be '.b'
+        inner_prop = result.object_expr
+        self.assertIsInstance(inner_prop, PropertyAccessExpression)
+        self.assertEqual(inner_prop.property_name, "b")
+        
+        # base expression should be 'a'
+        inner_base = inner_prop.object_expr
+        self.assertIsInstance(inner_base, IdentifierExpression)
+        self.assertEqual(inner_base.name, "a")
+
+    def test_try_parse_postfix_method_call_empty_args(self):
+        """Test parsing a method call with no arguments."""
+        # object.method()
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "object"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "method"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_postfix()
+        
+        self.assertIsInstance(result, MethodCallExpression)
+        self.assertEqual(result.method_name, "method")
+        self.assertEqual(len(result.arguments), 0)
+        self.assertEqual(result.object_expr.name, "object")
+        
+        self.assertEqual(parser._current_token.type, TokenType.EOF)
+
+    def test_try_parse_postfix_method_call_with_args(self):
+        """Test parsing a method call with arguments."""
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "object"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "method"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.INT_LITERAL, 98),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_postfix()
+        
+        self.assertIsInstance(result, MethodCallExpression)
+        self.assertEqual(result.method_name, "method")
+        self.assertEqual(len(result.arguments), 1)
+        self.assertIsInstance(result.arguments[0], IntLiteralExpression)
+        self.assertEqual(result.arguments[0].value, 98)
+
+    def test_try_parse_postfix_multiple_method_calls(self):
+        """Test parsing consecutive method calls."""
+        # a.b().c()
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "a"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "b"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.RPAREN, ")"),
+            
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "c"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.RPAREN, ")"),
+            
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_postfix()
+        
+        # outer expression should be method call 'c()'
+        self.assertIsInstance(result, MethodCallExpression)
+        self.assertEqual(result.method_name, "c")
+        self.assertEqual(len(result.arguments), 0)
+        
+        # inner expression should be method call 'b()'
+        inner_method = result.object_expr
+        self.assertIsInstance(inner_method, MethodCallExpression)
+        self.assertEqual(inner_method.method_name, "b")
+        self.assertEqual(len(inner_method.arguments), 0)
+        
+        # base expression should be 'a'
+        inner_base = inner_method.object_expr
+        self.assertIsInstance(inner_base, IdentifierExpression)
+        self.assertEqual(inner_base.name, "a")
+
+    def test_try_parse_postfix_chained_access(self):
+        """Test parsing chained property and method accesses."""
+        # a.b.c()
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "a"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "b"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "c"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.RPAREN, ")"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        
+        result = parser._try_parse_postfix()
+        
+        self.assertIsInstance(result, MethodCallExpression)
+        self.assertEqual(result.method_name, "c")
+        
+        inner_prop = result.object_expr
+        self.assertIsInstance(inner_prop, PropertyAccessExpression)
+        self.assertEqual(inner_prop.property_name, "b")
+        
+        inner_base = inner_prop.object_expr
+        self.assertIsInstance(inner_base, IdentifierExpression)
+        self.assertEqual(inner_base.name, "a")
+
+    def test_try_parse_postfix_missing_identifier_after_dot(self):
+        """Test that a missing identifier after '.' raises a fatal syntax error."""
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "object"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_postfix()
+            
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Expected property or method name after '.'.", error_handler.errors[0])
+
+    def test_try_parse_postfix_missing_rparen_in_method(self):
+        """Test that a missing ')' in a method call raises a fatal syntax error."""
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "object"),
+            self._create_token(TokenType.DOT, "."),
+            self._create_token(TokenType.IDENTIFIER, "method"),
+            self._create_token(TokenType.LPAREN, "("),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_postfix()
+            
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Expected ')' after method 'method' arguments.", error_handler.errors[0])
+
+    # =========================================================================
     # TESTS FOR: _try_parse_base_expr
     # =========================================================================
 
