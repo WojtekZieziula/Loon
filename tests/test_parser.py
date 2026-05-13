@@ -54,6 +54,194 @@ class TestParserUnit(unittest.TestCase):
         self.assertEqual(parser._current_token.type, expected_token_type)
 
     # =========================================================================
+    # TESTS FOR: _try_parse_relational
+    # =========================================================================
+
+    def test_try_parse_relational_returns_none(self):
+        tokens = [self._create_token(TokenType.IF, "if"), self._create_token(TokenType.EOF)]
+        self._assert_returns_none(tokens, "_try_parse_relational", TokenType.IF)
+
+    def test_try_parse_relational_no_operator(self):
+        tokens = [self._create_token(TokenType.FLOAT_LITERAL, 4.12), self._create_token(TokenType.EOF)]
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_relational()
+        
+        self.assertIsInstance(result, FloatLiteralExpression)
+        self.assertEqual(result.value, 4.12)
+
+    def test_try_parse_relational_is_operator(self):
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "a"),
+            self._create_token(TokenType.IS, "is"),
+            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_relational()
+        
+        self.assertIsInstance(result, IsExpression)
+        self.assertIsInstance(result.left, IdentifierExpression)
+        self.assertEqual(result.left.name, "a")
+        self.assertIsInstance(result.right, IdentifierExpression)
+        self.assertEqual(result.right.name, "int")
+
+    def test_try_parse_relational_is_missing_type(self):
+        tokens = [
+            self._create_token(TokenType.IDENTIFIER, "a"),
+            self._create_token(TokenType.IS, "is"),
+            self._create_token(TokenType.EOF)
+        ]
+        self._assert_syntax_error(tokens, "_try_parse_relational", "Expected type after 'is' operator.")
+
+    def test_try_parse_relational_standard_operators(self):
+        """Test parsing standard relational operators like '<' and '>='."""
+        tokens_less = [
+            self._create_token(TokenType.INT_LITERAL, 5),
+            self._create_token(TokenType.LESS, "<"),
+            self._create_token(TokenType.INT_LITERAL, 10),
+            self._create_token(TokenType.EOF)
+        ]
+        parser_less, _ = self._create_parser(tokens_less)
+        result_less = parser_less._try_parse_relational()
+        
+        self.assertIsInstance(result_less, LessThanExpression)
+        self.assertEqual(result_less.left.value, 5)
+        self.assertEqual(result_less.right.value, 10)
+
+        tokens_greater_eq = [
+            self._create_token(TokenType.INT_LITERAL, 20),
+            self._create_token(TokenType.GREATER_EQ, ">="),
+            self._create_token(TokenType.INT_LITERAL, 20),
+            self._create_token(TokenType.EOF)
+        ]
+        parser_greater_eq, _ = self._create_parser(tokens_greater_eq)
+        result_greater_eq = parser_greater_eq._try_parse_relational()
+        
+        self.assertIsInstance(result_greater_eq, GreaterThanOrEqualExpression)
+        self.assertEqual(result_greater_eq.left.value, 20)
+        self.assertEqual(result_greater_eq.right.value, 20)
+
+    def test_try_parse_relational_missing_right_operand(self):
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 5),
+            self._create_token(TokenType.LESS, "<"),
+            self._create_token(TokenType.EOF)
+        ]
+        self._assert_syntax_error(tokens, "_try_parse_relational", "Expected expression after '<'.")
+
+    # =========================================================================
+    # TESTS FOR: _try_parse_multiplicative
+    # =========================================================================
+
+    def test_try_parse_multiplicative_returns_none(self):
+        tokens = [self._create_token(TokenType.ENUM, "enum"), self._create_token(TokenType.EOF)]
+        self._assert_returns_none(tokens, "_try_parse_multiplicative", TokenType.ENUM)
+
+    def test_try_parse_multiplicative_single_value(self):
+        tokens = [self._create_token(TokenType.INT_LITERAL, 42), self._create_token(TokenType.EOF)]
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_multiplicative()
+        
+        self.assertIsInstance(result, IntLiteralExpression)
+        self.assertEqual(result.value, 42)
+
+    def test_try_parse_multiplicative_simple(self):
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 2),
+            self._create_token(TokenType.MUL, "*"),
+            self._create_token(TokenType.INT_LITERAL, 3),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_multiplicative()
+        
+        self.assertIsInstance(result, MultiplicationExpression)
+        self.assertEqual(result.left.value, 2)
+        self.assertEqual(result.right.value, 3)
+
+    def test_try_parse_multiplicative_chained_left_associativity(self):
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 12),
+            self._create_token(TokenType.DIV, "/"),
+            self._create_token(TokenType.INT_LITERAL, 2),
+            self._create_token(TokenType.MUL, "*"),
+            self._create_token(TokenType.INT_LITERAL, 3),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_multiplicative()
+        
+        self.assertIsInstance(result, MultiplicationExpression)
+        self.assertEqual(result.right.value, 3)
+        self.assertIsInstance(result.left, DivisionExpression)
+        self.assertEqual(result.left.left.value, 12)
+        self.assertEqual(result.left.right.value, 2)
+
+    def test_try_parse_multiplicative_missing_right_operand(self):
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 5),
+            self._create_token(TokenType.MUL, "*"),
+            self._create_token(TokenType.EOF)
+        ]
+        self._assert_syntax_error(tokens, "_try_parse_multiplicative", "Expected expression")
+
+    # =========================================================================
+    # TESTS FOR: _try_parse_additive
+    # =========================================================================
+
+    def test_try_parse_additive_returns_none(self):
+        tokens = [self._create_token(TokenType.SEMICOLON, ";"), self._create_token(TokenType.EOF)]
+        self._assert_returns_none(tokens, "_try_parse_additive", TokenType.SEMICOLON)
+
+    def test_try_parse_additive_single_value(self):
+        tokens = [self._create_token(TokenType.INT_LITERAL, 10), self._create_token(TokenType.EOF)]
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_additive()
+        
+        self.assertIsInstance(result, IntLiteralExpression)
+        self.assertEqual(result.value, 10)
+
+    def test_try_parse_additive_simple(self):
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 5),
+            self._create_token(TokenType.PLUS, "+"),
+            self._create_token(TokenType.INT_LITERAL, 7),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_additive()
+        
+        self.assertIsInstance(result, AdditionExpression)
+        self.assertEqual(result.left.value, 5)
+        self.assertEqual(result.right.value, 7)
+
+    def test_try_parse_additive_chained_left_associativity(self):
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 10),
+            self._create_token(TokenType.MINUS, "-"),
+            self._create_token(TokenType.INT_LITERAL, 5),
+            self._create_token(TokenType.MINUS, "-"),
+            self._create_token(TokenType.INT_LITERAL, 2),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_additive()
+        
+        self.assertIsInstance(result, SubtractionExpression)
+        self.assertEqual(result.right.value, 2)
+        self.assertIsInstance(result.left, SubtractionExpression)
+        self.assertEqual(result.left.left.value, 10)
+        self.assertEqual(result.left.right.value, 5)
+
+    def test_try_parse_additive_missing_right_operand(self):
+        tokens = [
+            self._create_token(TokenType.INT_LITERAL, 5),
+            self._create_token(TokenType.PLUS, "+"),
+            self._create_token(TokenType.EOF)
+        ]
+        self._assert_syntax_error(tokens, "_try_parse_additive", "Expected expression")
+
+    # =========================================================================
     # TESTS FOR: _try_parse_unary
     # =========================================================================
 
