@@ -3,7 +3,7 @@ from typing import List, Dict, Optional, Any, TYPE_CHECKING
 from abc import ABC, abstractmethod
 
 if TYPE_CHECKING:
-    from visitor import Visitor
+    from parser.visitor import Visitor
 
 @dataclass
 class Position:
@@ -16,7 +16,7 @@ class SyntaxNode(ABC):
     """Base class for all document tree elements."""
     
     @abstractmethod
-    def accept(self, visitor: Visitor) -> Any:
+    def accept(self, visitor: 'Visitor') -> Any:
         pass
 
 class Statement(SyntaxNode):
