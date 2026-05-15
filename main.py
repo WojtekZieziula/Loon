@@ -52,13 +52,14 @@ def main():
     """
 
     try:
-        with io.StringIO(code) as stream:
+        # with open("file.loon", "r") as stream:
+       with io.StringIO(code) as stream:
             reader = StreamReader(stream)
             lexer = Lexer(reader)
             error_handler = ErrorHandler()
             parser = Parser(lexer, error_handler)
             
-            ast = parser.parse_program()
+            program = parser.parse_program()
             
             if error_handler.has_errors():
                 print("--- Syntax errors found ---")
@@ -66,7 +67,7 @@ def main():
             else:
                 print("--- Objects Tree ---\n")
                 printer = TreePrinterVisitor()
-                printer.visit(ast)
+                program.accept(printer)
                 
     except Exception as e:
         print("Compilation aborted:")
