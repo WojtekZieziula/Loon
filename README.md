@@ -711,9 +711,6 @@ keyword         = "if" | "elif" | "else" | "while" | "foreach" | "in"
                 | "break" | "continue" | "try" | "catch" 
                 | "return" | "and" | "or" | "as" | "is" | "enum";
 
-type_keyword    = "int" | "float" | "bool" | "string" 
-                | "File" | "Directory" | "Fileset" | "Error" ;
-
 operator        = "+" | "-" | "*" | "/" | "==" | "!=" 
                 | "<" | "<=" | ">" | ">=" | "!" | "="
                 | "+=" | "-=" | "*=" | "/=" ;
@@ -735,76 +732,67 @@ letter          = "[a-z]" | "[A-Z]" ;
 Poniższe produkcje definiują gramatykę bezkontekstową języka, wykorzystywaną przez analizator składniowy do budowy docelowego drzewa dokumentu.
 
 ```
-program             = { global_declaration } ;
-global_declaration  = enum_def | function_def ;
+program                 = { global_declaration } ;
+global_declaration      = enum_def | function_def ;
 
-enum_def            = "enum", identifier, "{", enum_item, { ",", enum_item }, "}" ;
-enum_item           = identifier, [ "=", [ "-" ], int_literal ] ;
+enum_def                = "enum", identifier, "{", enum_item, { ",", enum_item }, "}" ;
+enum_item               = identifier, [ "=", [ "-" ], int_literal ] ;
 
-function_def        = identifier, "(", [ parameters ], ")", [ type ], block ;
-parameters          = parameter, { ",", parameter } ;
-parameter           = type, identifier, [ "=", expression ] ;
+function_def            = identifier, "(", [ parameters ], ")", [ identifier ], block ;
+parameters              = parameter, { ",", parameter } ;
+parameter               = identifier, identifier, [ "=", logic_or ] ;
 
-type                = type_keyword | identifier ;
+block                   = "{", { statement }, "}" ;
 
-block               = "{", { statement }, "}" ;
+statement               = block
+                        | if_stmt
+                        | while_stmt
+                        | foreach_stmt
+                        | try_catch_stmt
+                        | return_stmt
+                        | break_stmt
+                        | continue_stmt
+                        | assignment_statement ;
 
-statement           = block
-                    | if_stmt
-                    | while_stmt
-                    | foreach_stmt
-                    | try_catch_stmt
-                    | return_stmt
-                    | break_stmt
-                    | continue_stmt
-                    | expression_stmt
-                    | enum_def ;
-
-if_stmt             = "if", "(", expression, ")", block, 
-                    { "elif", "(", expression, ")", block }, 
-                    [ "else", block ] ;
+if_stmt                 = "if", "(", logic_or, ")", block, 
+                        { "elif", "(", logic_or, ")", block }, 
+                        [ "else", block ] ;
                    
-while_stmt          = "while", "(", expression, ")", block ;
+while_stmt              = "while", "(", logic_or, ")", block ;
 
-foreach_stmt        = "foreach", identifier, "in", expression, block ;
+foreach_stmt            = "foreach", identifier, "in", logic_or, block ;
 
-try_catch_stmt      = "try", block, catch_block, { catch_block } ;
-catch_block         = "catch", "(", identifier, [ "==", identifier ], ")", block ;
+try_catch_stmt          = "try", block, catch_block, { catch_block } ;
+catch_block             = "catch", "(", identifier, [ "==", identifier ], ")", block ;
 
-return_stmt         = "return", [ expression ], ";" ;
-break_stmt          = "break", ";" ;
-continue_stmt       = "continue", ";" ;
+return_stmt             = "return", [ logic_or ], ";" ;
+break_stmt              = "break", ";" ;
+continue_stmt           = "continue", ";" ;
 
-expression_stmt     = expression, ";" ;
-expression          = assignment ;
+assignment_statement    = postfix, [ assignment_op, logic_or ], ";" ; 
+assignment_op           = "=" | "+=" | "-=" | "*=" | "/=" ;
 
-assignment_op       = "=" | "+=" | "-=" | "*=" | "/=" ;
-assignment          = logic_or, [ assignment_op, logic_or ] ;
+logic_or                = logic_and, { "or", logic_and } ;
+logic_and               = equality,  { "and", equality } ;
+equality                = relational, [ ("==" | "!="), relational ] ;
+relational              = additive,   [ ( ("<" | "<=" | ">" | ">="), additive ) | ( "is", identifier ) ] ;
+additive                = multiplicative, { ("+" | "-"), multiplicative } ;
+multiplicative          = unary, { ("*" | "/"), unary } ;
+unary                   = [ "-" | "!" ], cast ;
+cast                    = postfix, { "as", identifier } ;
 
-logic_or            = logic_and, { "or", logic_and } ;
-logic_and           = equality,  { "and", equality } ;
-equality            = relational, [ ("==" | "!="), relational ] ;
-relational          = additive,   [ ( ("<" | "<=" | ">" | ">="), additive ) | ( "is", type ) ] ;
-additive            = multiplicative, { ("+" | "-"), multiplicative } ;
-multiplicative      = unary, { ("*" | "/"), unary } ;
-unary               = { "-" | "!" }, cast ;
-cast                = postfix, { "as", type } ;
+postfix                 = base_expr, { ".", identifier, [ "(", [ arguments ], ")" ] } ;
 
-postfix             = base_expr, { ".", identifier, [ "(", [ arguments ], ")" ] } ;
+base_expr               = literal 
+                        | "(", logic_or, ")" 
+                        | identifier, [ "(", [ arguments ], ")" ] ;
 
-base_expr           = literal 
-                    | "(", expression, ")" 
-                    | type_instantiation 
-                    | identifier, [ "(", [ arguments ], ")" ] ;
+arguments               = logic_or, { ",", logic_or } ;
 
-type_instantiation  = type_keyword, "(", [ arguments ], ")" ;
-
-arguments           = expression, { ",", expression } ;
-
-literal             = int_literal 
-                    | float_literal 
-                    | bool_literal 
-                    | string_literal ;
+literal                 = int_literal 
+                        | float_literal 
+                        | bool_literal 
+                        | string_literal ;
 ```            
 
 #### 9.3. Przykładowy skrypt
