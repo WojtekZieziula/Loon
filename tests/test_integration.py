@@ -115,9 +115,12 @@ class TestParserLexerIntegration(unittest.TestCase):
         self.assertIn("complex_logic", program.functions)
         func = program.functions["complex_logic"]
         
-        self.assertEqual(func.return_type, "int")
+        self.assertIsInstance(func.return_type, BuiltInTypeNode)
+        self.assertEqual(func.return_type.type, BuiltInType.INT)
+        
         self.assertEqual(len(func.parameters), 1)
-        self.assertEqual(func.parameters[0].type_name, "Fileset")
+        self.assertIsInstance(func.parameters[0].type_node, BuiltInTypeNode)
+        self.assertEqual(func.parameters[0].type_node.type, BuiltInType.FILESET)
         
         self.assertEqual(len(func.body.statements), 3)
         self.assertIsInstance(func.body.statements[1], TryCatchStatement)
@@ -226,7 +229,8 @@ class TestParserLexerIntegration(unittest.TestCase):
         
         cast1 = neg_expr.operand
         self.assertIsInstance(cast1, CastExpression)
-        self.assertEqual(cast1.target_type, "float")
+        self.assertIsInstance(cast1.target_type, BuiltInTypeNode)
+        self.assertEqual(cast1.target_type.type, BuiltInType.FLOAT)
         self.assertEqual(cast1.operand.value, 5)
         
         not_expr = add_expr.right
@@ -234,7 +238,8 @@ class TestParserLexerIntegration(unittest.TestCase):
         
         cast2 = not_expr.operand
         self.assertIsInstance(cast2, CastExpression)
-        self.assertEqual(cast2.target_type, "int")
+        self.assertIsInstance(cast2.target_type, BuiltInTypeNode)
+        self.assertEqual(cast2.target_type.type, BuiltInType.INT)
         self.assertEqual(cast2.operand.value, True)
 
     def test_function_with_many_parameters_and_complex_return(self):
@@ -249,11 +254,14 @@ class TestParserLexerIntegration(unittest.TestCase):
         func = program.functions["process"]
         
         self.assertEqual(len(func.parameters), 4)
-        self.assertEqual(func.parameters[0].type_name, "int")
-        self.assertEqual(func.parameters[1].type_name, "float")
-        self.assertEqual(func.parameters[2].type_name, "string")
-        self.assertEqual(func.parameters[3].type_name, "bool")
-        self.assertEqual(func.return_type, "int")
+        
+        self.assertEqual(func.parameters[0].type_node.type, BuiltInType.INT)
+        self.assertEqual(func.parameters[1].type_node.type, BuiltInType.FLOAT)
+        self.assertEqual(func.parameters[2].type_node.type, BuiltInType.STRING)
+        self.assertEqual(func.parameters[3].type_node.type, BuiltInType.BOOL)
+        
+        self.assertIsInstance(func.return_type, BuiltInTypeNode)
+        self.assertEqual(func.return_type.type, BuiltInType.INT)
         
         return_stmt = func.body.statements[0]
         self.assertIsInstance(return_stmt, ReturnStatement)
@@ -341,7 +349,7 @@ class TestParserLexerIntegration(unittest.TestCase):
         self.assertIsInstance(mul_expr, MultiplicationExpression)
         
         self.assertIsInstance(mul_expr.left, FunctionCallExpression)
-        self.assertEqual(mul_expr.left.callee.name, "foo")
+        self.assertEqual(mul_expr.left.function_name, "foo")
         
         arg_expr = mul_expr.left.arguments[0]
         self.assertIsInstance(arg_expr, AdditionExpression)
