@@ -18,6 +18,31 @@ class MockLexer:
     
 class TestParserUnit(unittest.TestCase):
     
+    # =========================================================================
+    # HELPER METHODS
+    # =========================================================================
+
+    def _assert_syntax_error(self, tokens: list[Token], parse_method_name: str, expected_error_msg: str):
+        """Helper to verify that a parsing method raises a fatal exception with a specific message."""
+        parser, error_handler = self._create_parser(tokens)
+        parse_func = getattr(parser, parse_method_name)
+        
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parse_func()
+            
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn(expected_error_msg, error_handler.errors[0])
+
+    def _assert_returns_none(self, tokens: list[Token], parse_method_name: str, expected_token_type: TokenType):
+        """Helper to verify that a parsing method returns None and does not consume the token."""
+        parser, _ = self._create_parser(tokens)
+        parse_func = getattr(parser, parse_method_name)
+        
+        result = parse_func()
+        
+        self.assertIsNone(result)
+        self.assertEqual(parser._current_token.type, expected_token_type)
+
     def _create_parser(self, tokens: list[Token]) -> tuple[Parser, ErrorHandler]:
         lexer = MockLexer(tokens)
         error_handler = ErrorHandler()
@@ -102,7 +127,11 @@ class TestParserUnit(unittest.TestCase):
 
     def test_try_parse_global_declaration_returns_none(self):
         tokens = [self._create_token(TokenType.FLOAT_LITERAL, 0.0), self._create_token(TokenType.EOF)]
-        self._assert_returns_none(tokens, "_try_parse_global_declaration", TokenType.FLOAT_LITERAL)
+        parser, _ = self._create_parser(tokens)
+        functions, enums = {}, {}
+        result = parser._try_parse_global_declaration(functions, enums)
+        self.assertIsNone(result)
+        self.assertEqual(parser._current_token.type, TokenType.FLOAT_LITERAL)
 
     def test_try_parse_global_declaration_routes_to_enum(self):
         tokens = [
@@ -114,10 +143,11 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.EOF)
         ]
         parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_global_declaration()
-        
+        functions, enums = {}, {}
+        result = parser._try_parse_global_declaration(functions, enums)
         self.assertIsInstance(result, EnumDeclaration)
         self.assertEqual(result.name, "Direction")
+        self.assertIn("Direction", enums)
 
     def test_try_parse_global_declaration_routes_to_function(self):
         tokens = [
@@ -129,10 +159,11 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.EOF)
         ]
         parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_global_declaration()
-        
+        functions, enums = {}, {}
+        result = parser._try_parse_global_declaration(functions, enums)
         self.assertIsInstance(result, FunctionDeclaration)
         self.assertEqual(result.name, "main")
+        self.assertIn("main", functions)
 
     # =========================================================================
     # TESTS FOR: _try_parse_enum_def
@@ -322,10 +353,10 @@ class TestParserUnit(unittest.TestCase):
         tokens = [
             self._create_token(TokenType.IDENTIFIER, "add"),
             self._create_token(TokenType.LPAREN, "("),
-            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.IDENTIFIER, "int"),
             self._create_token(TokenType.IDENTIFIER, "a"),
             self._create_token(TokenType.RPAREN, ")"),
-            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.IDENTIFIER, "int"),
             self._create_token(TokenType.LBRACE, "{"),
             self._create_token(TokenType.RBRACE, "}"),
             self._create_token(TokenType.EOF)
@@ -337,7 +368,10 @@ class TestParserUnit(unittest.TestCase):
         self.assertEqual(result.name, "add")
         self.assertEqual(len(result.parameters), 1)
         self.assertEqual(result.parameters[0].name, "a")
-        self.assertEqual(result.return_type, "int")
+        
+        self.assertIsInstance(result.return_type, BuiltInTypeNode)
+        self.assertEqual(result.return_type.type, BuiltInType.INT)
+        
         self.assertIsInstance(result.body, Block)
 
     def test_try_parse_function_def_missing_lparen(self):
@@ -362,7 +396,7 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.IDENTIFIER, "my_func"),
             self._create_token(TokenType.LPAREN, "("),
             self._create_token(TokenType.RPAREN, ")"),
-            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.IDENTIFIER, "int"),
             self._create_token(TokenType.EOF)
         ]
         self._assert_syntax_error(tokens, "_try_parse_function_def", "Expected '{' to start body of function 'my_func'.")
@@ -381,7 +415,7 @@ class TestParserUnit(unittest.TestCase):
 
     def test_try_parse_parameters_single(self):
         tokens = [
-            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.IDENTIFIER, "int"),
             self._create_token(TokenType.IDENTIFIER, "a"),
             self._create_token(TokenType.EOF)
         ]
@@ -390,13 +424,15 @@ class TestParserUnit(unittest.TestCase):
         
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0].name, "a")
+        self.assertIsInstance(result[0].type_node, BuiltInTypeNode)
+        self.assertEqual(result[0].type_node.type, BuiltInType.INT)
 
     def test_try_parse_parameters_multiple(self):
         tokens = [
-            self._create_token(TokenType.FLOAT, "float"),
+            self._create_token(TokenType.IDENTIFIER, "float"),
             self._create_token(TokenType.IDENTIFIER, "x"),
             self._create_token(TokenType.COMMA, ","),
-            self._create_token(TokenType.BOOL, "bool"),
+            self._create_token(TokenType.IDENTIFIER, "bool"),
             self._create_token(TokenType.IDENTIFIER, "flag"),
             self._create_token(TokenType.EOF)
         ]
@@ -405,13 +441,15 @@ class TestParserUnit(unittest.TestCase):
         
         self.assertEqual(len(result), 2)
         self.assertEqual(result[0].name, "x")
-        self.assertEqual(result[0].type_name, "float")
+        self.assertIsInstance(result[0].type_node, BuiltInTypeNode)
+        self.assertEqual(result[0].type_node.type, BuiltInType.FLOAT)
         self.assertEqual(result[1].name, "flag")
-        self.assertEqual(result[1].type_name, "bool")
+        self.assertIsInstance(result[1].type_node, BuiltInTypeNode)
+        self.assertEqual(result[1].type_node.type, BuiltInType.BOOL)
 
     def test_try_parse_parameters_missing_after_comma(self):
         tokens = [
-            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.IDENTIFIER, "int"),
             self._create_token(TokenType.IDENTIFIER, "a"),
             self._create_token(TokenType.COMMA, ","),
             self._create_token(TokenType.RPAREN, ")"),
@@ -429,7 +467,7 @@ class TestParserUnit(unittest.TestCase):
 
     def test_try_parse_single_parameter_simple(self):
         tokens = [
-            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.IDENTIFIER, "int"),
             self._create_token(TokenType.IDENTIFIER, "count"),
             self._create_token(TokenType.EOF)
         ]
@@ -437,13 +475,14 @@ class TestParserUnit(unittest.TestCase):
         result = parser._try_parse_single_parameter()
         
         self.assertIsInstance(result, Parameter)
-        self.assertEqual(result.type_name, "int")
+        self.assertIsInstance(result.type_node, BuiltInTypeNode)
+        self.assertEqual(result.type_node.type, BuiltInType.INT)
         self.assertEqual(result.name, "count")
         self.assertIsNone(result.default_value)
 
     def test_try_parse_single_parameter_with_default_value(self):
         tokens = [
-            self._create_token(TokenType.STRING, "string"),
+            self._create_token(TokenType.IDENTIFIER, "string"),
             self._create_token(TokenType.IDENTIFIER, "text"),
             self._create_token(TokenType.ASSIGN, "="),
             self._create_token(TokenType.STRING_LITERAL, "abc"),
@@ -453,21 +492,22 @@ class TestParserUnit(unittest.TestCase):
         result = parser._try_parse_single_parameter()
         
         self.assertIsInstance(result, Parameter)
-        self.assertEqual(result.type_name, "string")
+        self.assertIsInstance(result.type_node, BuiltInTypeNode)
+        self.assertEqual(result.type_node.type, BuiltInType.STRING)
         self.assertEqual(result.name, "text")
         self.assertIsInstance(result.default_value, StringLiteralExpression)
         self.assertEqual(result.default_value.value, "abc")
 
     def test_try_parse_single_parameter_missing_name(self):
         tokens = [
-            self._create_token(TokenType.FLOAT, "float"),
+            self._create_token(TokenType.IDENTIFIER, "float"),
             self._create_token(TokenType.EOF)
         ]
         self._assert_syntax_error(tokens, "_try_parse_single_parameter", "Expected parameter name.")
 
     def test_try_parse_single_parameter_missing_default_expression(self):
         tokens = [
-            self._create_token(TokenType.BOOL, "bool"),
+            self._create_token(TokenType.IDENTIFIER, "bool"),
             self._create_token(TokenType.IDENTIFIER, "flag"),
             self._create_token(TokenType.ASSIGN, "="),
             self._create_token(TokenType.EOF)
@@ -475,33 +515,34 @@ class TestParserUnit(unittest.TestCase):
         self._assert_syntax_error(tokens, "_try_parse_single_parameter", "Expected expression after '=' for default parameter value.")
 
     # =========================================================================
-    # TESTS FOR: _try_parse_type
+    # TESTS FOR: _try_parse_type_node
     # =========================================================================
 
-    def test_try_parse_type_returns_none(self):
+    def test_try_parse_type_node_returns_none(self):
         tokens = [self._create_token(TokenType.PLUS, "+"), self._create_token(TokenType.EOF)]
-        self._assert_returns_none(tokens, "_try_parse_type", TokenType.PLUS)
+        self._assert_returns_none(tokens, "_try_parse_type_node", TokenType.PLUS)
 
-    def test_try_parse_type_built_in(self):
+    def test_try_parse_type_node_built_in(self):
         tokens = [
-            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.IDENTIFIER, "int"),
             self._create_token(TokenType.EOF)
         ]
         parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_type()
-        
-        self.assertEqual(result, "int")
+        result = parser._try_parse_type_node()
+        self.assertIsInstance(result, BuiltInTypeNode)
+        self.assertEqual(result.type, BuiltInType.INT)
         self.assertEqual(parser._current_token.type, TokenType.EOF)
 
-    def test_try_parse_type_custom_identifier(self):
+    def test_try_parse_type_node_custom_identifier(self):
         tokens = [
             self._create_token(TokenType.IDENTIFIER, "MyEnum"),
             self._create_token(TokenType.EOF)
         ]
         parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_type()
-        
-        self.assertEqual(result, "MyEnum")
+        result = parser._try_parse_type_node()
+
+        self.assertIsInstance(result, CustomTypeNode)
+        self.assertEqual(result.name, "MyEnum")
         self.assertEqual(parser._current_token.type, TokenType.EOF)
 
     # =========================================================================
@@ -658,20 +699,7 @@ class TestParserUnit(unittest.TestCase):
         result = parser._try_parse_statement()
         self.assertIsInstance(result, ContinueStatement)
 
-    def test_try_parse_statement_routes_to_enum(self):
-        tokens = [
-            self._create_token(TokenType.ENUM, "enum"),
-            self._create_token(TokenType.IDENTIFIER, "Color"),
-            self._create_token(TokenType.LBRACE, "{"),
-            self._create_token(TokenType.IDENTIFIER, "RED"),
-            self._create_token(TokenType.RBRACE, "}"),
-            self._create_token(TokenType.EOF)
-        ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_statement()
-        self.assertIsInstance(result, EnumDeclaration)
-
-    def test_try_parse_statement_routes_to_expression_stmt(self):
+    def test_try_parse_statement_routes_to_assignment_statement(self):
         tokens = [
             self._create_token(TokenType.IDENTIFIER, "my_func"),
             self._create_token(TokenType.LPAREN, "("),
@@ -1291,14 +1319,14 @@ class TestParserUnit(unittest.TestCase):
         self._assert_syntax_error(tokens, "_try_parse_continue_stmt", "Expected ';' after 'continue' statement.")
 
     # =========================================================================
-    # TESTS FOR: _try_parse_expression_stmt
+    # TESTS FOR: _try_parse_assignment_statement
     # =========================================================================
 
-    def test_try_parse_expression_stmt_returns_none(self):
+    def test_try_parse_assignment_statement_returns_none(self):
         tokens = [self._create_token(TokenType.RBRACE, "}"), self._create_token(TokenType.EOF)]
-        self._assert_returns_none(tokens, "_try_parse_expression_stmt", TokenType.RBRACE)
+        self._assert_returns_none(tokens, "_try_parse_assignment_statement", TokenType.RBRACE)
 
-    def test_try_parse_expression_stmt_valid(self):
+    def test_try_parse_assignment_statement_valid(self):
         tokens = [
             self._create_token(TokenType.IDENTIFIER, "x"),
             self._create_token(TokenType.ASSIGN, "="),
@@ -1307,23 +1335,23 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.EOF)
         ]
         parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_expression_stmt()
+        result = parser._try_parse_assignment_statement()
         
         self.assertIsInstance(result, ExpressionStatement)
         self.assertIsInstance(result.expression, AssignmentExpression)
         self.assertEqual(result.expression.left.name, "x")
         self.assertEqual(parser._current_token.type, TokenType.EOF)
 
-    def test_try_parse_expression_stmt_missing_semicolon(self):
+    def test_try_parse_assignment_statement_missing_semicolon(self):
         tokens = [
             self._create_token(TokenType.IDENTIFIER, "call"),
             self._create_token(TokenType.LPAREN, "("),
             self._create_token(TokenType.RPAREN, ")"),
             self._create_token(TokenType.EOF)
         ]
-        self._assert_syntax_error(tokens, "_try_parse_expression_stmt", "Expected ';' after expression.")
+        self._assert_syntax_error(tokens, "_try_parse_assignment_statement", "Expected ';' at the end of statement.")
 
-    def test_try_parse_expression_stmt_rejects_invalid_chaining(self):
+    def test_try_parse_assignment_statement_rejects_invalid_chaining(self):
         tokens = [
             self._create_token(TokenType.IDENTIFIER, "a"),
             self._create_token(TokenType.ASSIGN, "="),
@@ -1333,133 +1361,7 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.SEMICOLON, ";"),
             self._create_token(TokenType.EOF)
         ]
-        self._assert_syntax_error(tokens, "_try_parse_expression_stmt", "Expected ';' after expression.")
-
-    # =========================================================================
-    # TESTS FOR: _try_parse_expression
-    # =========================================================================
-
-    def test_try_parse_expression_returns_none(self):
-        tokens = [self._create_token(TokenType.SEMICOLON, ";"), self._create_token(TokenType.EOF)]
-        self._assert_returns_none(tokens, "_try_parse_expression", TokenType.SEMICOLON)
-
-    def test_try_parse_expression_valid(self):
-        tokens = [
-            self._create_token(TokenType.FALSE, False),
-            self._create_token(TokenType.EOF)
-        ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_expression()
-        
-        self.assertIsInstance(result, BoolLiteralExpression)
-        self.assertEqual(result.value, False)
-
-    # =========================================================================
-    # HELPER METHODS
-    # =========================================================================
-
-    def _assert_syntax_error(self, tokens: list[Token], parse_method_name: str, expected_error_msg: str):
-        """Helper to verify that a parsing method raises a fatal exception with a specific message."""
-        parser, error_handler = self._create_parser(tokens)
-        parse_func = getattr(parser, parse_method_name)
-        
-        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
-            parse_func()
-            
-        self.assertTrue(error_handler.has_errors())
-        self.assertIn(expected_error_msg, error_handler.errors[0])
-
-    def _assert_returns_none(self, tokens: list[Token], parse_method_name: str, expected_token_type: TokenType):
-        """Helper to verify that a parsing method returns None and does not consume the token."""
-        parser, _ = self._create_parser(tokens)
-        parse_func = getattr(parser, parse_method_name)
-        
-        result = parse_func()
-        
-        self.assertIsNone(result)
-        self.assertEqual(parser._current_token.type, expected_token_type)
-
-    # =========================================================================
-    # TESTS FOR: _try_parse_assignment
-    # =========================================================================
-
-    def test_try_parse_assignment_returns_none(self):
-        tokens = [self._create_token(TokenType.SEMICOLON, ";"), self._create_token(TokenType.EOF)]
-        self._assert_returns_none(tokens, "_try_parse_assignment", TokenType.SEMICOLON)
-
-    def test_try_parse_assignment_simple(self):
-        tokens = [
-            self._create_token(TokenType.IDENTIFIER, "my_var"),
-            self._create_token(TokenType.ASSIGN, "="),
-            self._create_token(TokenType.INT_LITERAL, 42),
-            self._create_token(TokenType.EOF)
-        ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_assignment()
-        
-        self.assertIsInstance(result, AssignmentExpression)
-        self.assertIsInstance(result.left, IdentifierExpression)
-        self.assertEqual(result.left.name, "my_var")
-        self.assertEqual(result.right.value, 42)
-
-    def test_try_parse_assignment_compound(self):
-        tokens = [
-            self._create_token(TokenType.IDENTIFIER, "counter"),
-            self._create_token(TokenType.PLUS_ASSIGN, "+="),
-            self._create_token(TokenType.INT_LITERAL, 1),
-            self._create_token(TokenType.EOF)
-        ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_assignment()
-        
-        self.assertIsInstance(result, AddAssignmentExpression)
-        self.assertEqual(result.left.name, "counter")
-        self.assertEqual(result.right.value, 1)
-
-    def test_try_parse_assignment_missing_right(self):
-        tokens = [
-            self._create_token(TokenType.IDENTIFIER, "x"),
-            self._create_token(TokenType.ASSIGN, "="),
-            self._create_token(TokenType.EOF)
-        ]
-        self._assert_syntax_error(tokens, "_try_parse_assignment", "Expected expression after '='.")
-
-    def test_try_parse_assignment_does_not_chain(self):
-        tokens = [
-            self._create_token(TokenType.IDENTIFIER, "a"),
-            self._create_token(TokenType.ASSIGN, "="),
-            self._create_token(TokenType.IDENTIFIER, "b"),
-            self._create_token(TokenType.ASSIGN, "="),
-            self._create_token(TokenType.IDENTIFIER, "c"),
-            self._create_token(TokenType.EOF)
-        ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_assignment()
-        
-        self.assertIsInstance(result, AssignmentExpression)
-        self.assertIsInstance(result.left, IdentifierExpression)
-        self.assertEqual(result.left.name, "a")
-        self.assertIsInstance(result.right, IdentifierExpression)
-        self.assertEqual(result.right.name, "b")
-        self.assertEqual(parser._current_token.type, TokenType.ASSIGN)
-
-    def test_try_parse_assignment_compound_does_not_chain(self):
-        tokens = [
-            self._create_token(TokenType.IDENTIFIER, "a"),
-            self._create_token(TokenType.PLUS_ASSIGN, "+="),
-            self._create_token(TokenType.IDENTIFIER, "b"),
-            self._create_token(TokenType.PLUS_ASSIGN, "+="),
-            self._create_token(TokenType.IDENTIFIER, "c"),
-            self._create_token(TokenType.EOF)
-        ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_assignment()
-        
-        self.assertIsInstance(result, AddAssignmentExpression)
-        self.assertEqual(result.left.name, "a")
-        self.assertIsInstance(result.right, IdentifierExpression)
-        self.assertEqual(result.right.name, "b")
-        self.assertEqual(parser._current_token.type, TokenType.PLUS_ASSIGN)
+        self._assert_syntax_error(tokens, "_try_parse_assignment_statement", "Expected ';' at the end of statement.")
 
     # =========================================================================
     # TESTS FOR: _try_parse_logic_or
@@ -1468,6 +1370,17 @@ class TestParserUnit(unittest.TestCase):
     def test_try_parse_logic_or_returns_none(self):
         tokens = [self._create_token(TokenType.SEMICOLON, ";"), self._create_token(TokenType.EOF)]
         self._assert_returns_none(tokens, "_try_parse_logic_or", TokenType.SEMICOLON)
+
+    def test_try_parse_logic_or_valid(self):
+        tokens = [
+            self._create_token(TokenType.FALSE, False),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_logic_or()
+        
+        self.assertIsInstance(result, BoolLiteralExpression)
+        self.assertEqual(result.value, False)
 
     def test_try_parse_logic_or_chained(self):
         tokens = [
@@ -1614,7 +1527,7 @@ class TestParserUnit(unittest.TestCase):
         tokens = [
             self._create_token(TokenType.IDENTIFIER, "a"),
             self._create_token(TokenType.IS, "is"),
-            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.IDENTIFIER, "int"),
             self._create_token(TokenType.EOF)
         ]
         parser, _ = self._create_parser(tokens)
@@ -1623,8 +1536,9 @@ class TestParserUnit(unittest.TestCase):
         self.assertIsInstance(result, IsExpression)
         self.assertIsInstance(result.left, IdentifierExpression)
         self.assertEqual(result.left.name, "a")
-        self.assertIsInstance(result.right, IdentifierExpression)
-        self.assertEqual(result.right.name, "int")
+
+        self.assertIsInstance(result.right, BuiltInTypeNode)
+        self.assertEqual(result.right.type, BuiltInType.INT)
 
     def test_try_parse_relational_is_missing_type(self):
         tokens = [
@@ -1632,7 +1546,7 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.IS, "is"),
             self._create_token(TokenType.EOF)
         ]
-        self._assert_syntax_error(tokens, "_try_parse_relational", "Expected type after 'is' operator.")
+        self._assert_syntax_error(tokens, "_try_parse_relational", "Expected identifier (type name) after 'is' operator.")
 
     def test_try_parse_relational_standard_operators(self):
         tokens_less = [
@@ -1823,35 +1737,23 @@ class TestParserUnit(unittest.TestCase):
         self.assertIsInstance(result.operand, BoolLiteralExpression)
         self.assertTrue(result.operand.value)
 
-    def test_try_parse_unary_multiple_operators(self):
+    def test_try_parse_unary_multiple_operators_raises_error(self):
         tokens = [
             self._create_token(TokenType.NOT, "!"),
             self._create_token(TokenType.NOT, "!"),
             self._create_token(TokenType.TRUE, True),
             self._create_token(TokenType.EOF)
         ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_unary()
-        
-        self.assertIsInstance(result, LogicalNotExpression)
-        inner_not = result.operand
-        self.assertIsInstance(inner_not, LogicalNotExpression)
-        self.assertTrue(inner_not.operand.value)
+        self._assert_syntax_error(tokens, "_try_parse_unary", "Expected expression after '!'.")
 
-    def test_try_parse_unary_mixed_operators(self):
+    def test_try_parse_unary_mixed_operators_raises_error(self):
         tokens = [
             self._create_token(TokenType.NOT, "!"),
             self._create_token(TokenType.MINUS, "-"),
             self._create_token(TokenType.INT_LITERAL, 997),
             self._create_token(TokenType.EOF)
         ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_unary()
-        
-        self.assertIsInstance(result, LogicalNotExpression)
-        inner_minus = result.operand
-        self.assertIsInstance(inner_minus, ArithmeticNegationExpression)
-        self.assertEqual(inner_minus.operand.value, 997)
+        self._assert_syntax_error(tokens, "_try_parse_unary", "Expected expression after '!'.")
 
     def test_try_parse_unary_missing_expression(self):
         tokens = [self._create_token(TokenType.MINUS, "-"), self._create_token(TokenType.EOF)]
@@ -1877,7 +1779,7 @@ class TestParserUnit(unittest.TestCase):
         tokens = [
             self._create_token(TokenType.INT_LITERAL, 918),
             self._create_token(TokenType.AS, "as"),
-            self._create_token(TokenType.FLOAT, "float"),
+            self._create_token(TokenType.IDENTIFIER, "float"),
             self._create_token(TokenType.EOF)
         ]
         parser, _ = self._create_parser(tokens)
@@ -1885,24 +1787,27 @@ class TestParserUnit(unittest.TestCase):
         
         self.assertIsInstance(result, CastExpression)
         self.assertEqual(result.operand.value, 918)
-        self.assertEqual(result.target_type, "float")
+        self.assertIsInstance(result.target_type, BuiltInTypeNode)
+        self.assertEqual(result.target_type.type, BuiltInType.FLOAT)
 
     def test_try_parse_cast_multiple(self):
         tokens = [
             self._create_token(TokenType.STRING_LITERAL, "500.2"),
             self._create_token(TokenType.AS, "as"),
-            self._create_token(TokenType.FLOAT, "float"),
+            self._create_token(TokenType.IDENTIFIER, "float"),
             self._create_token(TokenType.AS, "as"),
-            self._create_token(TokenType.INT, "int"),
+            self._create_token(TokenType.IDENTIFIER, "int"),
             self._create_token(TokenType.EOF)
         ]
         parser, _ = self._create_parser(tokens)
         result = parser._try_parse_cast()
         
         self.assertIsInstance(result, CastExpression)
-        self.assertEqual(result.target_type, "int")
+        self.assertIsInstance(result.target_type, BuiltInTypeNode)
+        self.assertEqual(result.target_type.type, BuiltInType.INT)
         self.assertIsInstance(result.operand, CastExpression)
-        self.assertEqual(result.operand.target_type, "float")
+        self.assertIsInstance(result.operand.target_type, BuiltInTypeNode)
+        self.assertEqual(result.operand.target_type.type, BuiltInType.FLOAT)
         self.assertIsInstance(result.operand.operand, StringLiteralExpression)
         self.assertEqual(result.operand.operand.value, "500.2")
 
@@ -2066,13 +1971,13 @@ class TestParserUnit(unittest.TestCase):
         ])
         self.assertIsInstance(parser_paren._try_parse_base_expr(), IntLiteralExpression)
 
-        parser_type, _ = self._create_parser([
-            self._create_token(TokenType.ERROR, "Error"),
+        parser_call, _ = self._create_parser([
+            self._create_token(TokenType.IDENTIFIER, "Error"), 
             self._create_token(TokenType.LPAREN, "("),
             self._create_token(TokenType.RPAREN, ")"),
             self._create_token(TokenType.EOF)
         ])
-        self.assertIsInstance(parser_type._try_parse_base_expr(), TypeInstantiationExpression)
+        self.assertIsInstance(parser_call._try_parse_base_expr(), FunctionCallExpression)
 
         parser_id, _ = self._create_parser([self._create_token(TokenType.IDENTIFIER, "my_var"), self._create_token(TokenType.EOF)])
         self.assertIsInstance(parser_id._try_parse_base_expr(), IdentifierExpression)
@@ -2082,14 +1987,14 @@ class TestParserUnit(unittest.TestCase):
         self._assert_returns_none(tokens, "_try_parse_base_expr", TokenType.PLUS)
 
     # =========================================================================
-    # TESTS FOR: _try_parse_parenthesized_expression
+    # TESTS FOR: _try_parse_parenthesized_logic_or
     # =========================================================================
 
-    def test_try_parse_parenthesized_expression_returns_none(self):
+    def test_try_parse_parenthesized_logic_or_returns_none(self):
         tokens = [self._create_token(TokenType.INT_LITERAL, 444), self._create_token(TokenType.EOF)]
-        self._assert_returns_none(tokens, "_try_parse_parenthesized_expression", TokenType.INT_LITERAL)
+        self._assert_returns_none(tokens, "_try_parse_parenthesized_logic_or", TokenType.INT_LITERAL)
 
-    def test_try_parse_parenthesized_expression_valid(self):
+    def test_try_parse_parenthesized_logic_or_valid(self):
         tokens = [
             self._create_token(TokenType.LPAREN, "("),
             self._create_token(TokenType.INT_LITERAL, 612),
@@ -2097,24 +2002,26 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.EOF)
         ]
         parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_parenthesized_expression()
+        result = parser._try_parse_parenthesized_logic_or()
+        
+        self.assertIsInstance(result, IntLiteralExpression)
         self.assertEqual(result.value, 612)
 
-    def test_try_parse_parenthesized_expression_missing_rparen(self):
+    def test_try_parse_parenthesized_logic_or_missing_rparen(self):
         tokens = [
             self._create_token(TokenType.LPAREN, "("),
             self._create_token(TokenType.INT_LITERAL, 20),
             self._create_token(TokenType.EOF)
         ]
-        self._assert_syntax_error(tokens, "_try_parse_parenthesized_expression", "Expected ')'")
+        self._assert_syntax_error(tokens, "_try_parse_parenthesized_logic_or", "Expected ')' after expression.")
 
-    def test_try_parse_parenthesized_expression_empty(self):
+    def test_try_parse_parenthesized_logic_or_empty(self):
         tokens = [
             self._create_token(TokenType.LPAREN, "("),
             self._create_token(TokenType.RPAREN, ")"),
             self._create_token(TokenType.EOF)
         ]
-        self._assert_syntax_error(tokens, "_try_parse_parenthesized_expression", "Expected expression")
+        self._assert_syntax_error(tokens, "_try_parse_parenthesized_logic_or", "Expected expression inside parentheses.")
 
     # =========================================================================
     # TESTS FOR: _try_parse_identifier_or_call
@@ -2143,7 +2050,8 @@ class TestParserUnit(unittest.TestCase):
         ]
         parser, _ = self._create_parser(tokens)
         result = parser._try_parse_identifier_or_call()
-        self.assertEqual(result.callee.name, "my_func")
+        
+        self.assertEqual(result.function_name, "my_func")
         self.assertEqual(len(result.arguments), 0)
 
     def test_try_parse_identifier_or_call_with_args(self):
@@ -2166,59 +2074,6 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.EOF)
         ]
         self._assert_syntax_error(tokens, "_try_parse_identifier_or_call", "Expected ')' after arguments for function 'foo'.")
-
-    # =========================================================================
-    # TESTS FOR: _try_parse_type_instantiation
-    # =========================================================================
-
-    def test_try_parse_type_instantiation_no_args(self):
-        tokens = [
-            self._create_token(TokenType.ERROR, "Error"),
-            self._create_token(TokenType.LPAREN, "("),
-            self._create_token(TokenType.RPAREN, ")"),
-            self._create_token(TokenType.EOF)
-        ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_type_instantiation()
-        self.assertEqual(result.type_keyword, "Error")
-
-    def test_try_parse_type_instantiation_with_args(self):
-        tokens = [
-            self._create_token(TokenType.FILESET, "Fileset"),
-            self._create_token(TokenType.LPAREN, "("),
-            self._create_token(TokenType.STRING_LITERAL, "data"),
-            self._create_token(TokenType.RPAREN, ")"),
-            self._create_token(TokenType.EOF)
-        ]
-        parser, _ = self._create_parser(tokens)
-        result = parser._try_parse_type_instantiation()
-        self.assertEqual(result.arguments[0].value, "data")
-
-    def test_try_parse_type_instantiation_returns_none(self):
-        tokens = [
-            self._create_token(TokenType.IDENTIFIER, "my_func"),
-            self._create_token(TokenType.LPAREN, "("),
-            self._create_token(TokenType.RPAREN, ")"),
-            self._create_token(TokenType.EOF)
-        ]
-        self._assert_returns_none(tokens, "_try_parse_type_instantiation", TokenType.IDENTIFIER)
-
-    def test_try_parse_type_instantiation_missing_lparen(self):
-        tokens = [
-            self._create_token(TokenType.INT, "int"),
-            self._create_token(TokenType.INT_LITERAL, 42),
-            self._create_token(TokenType.EOF)
-        ]
-        self._assert_syntax_error(tokens, "_try_parse_type_instantiation", "Expected '(' after type keyword 'int'.")
-
-    def test_try_parse_type_instantiation_missing_rparen(self):
-        tokens = [
-            self._create_token(TokenType.FLOAT, "float"),
-            self._create_token(TokenType.LPAREN, "("),
-            self._create_token(TokenType.FLOAT_LITERAL, 3.14),
-            self._create_token(TokenType.EOF)
-        ]
-        self._assert_syntax_error(tokens, "_try_parse_type_instantiation", "Expected ')' after arguments for 'float'.")
 
     # =========================================================================
     # TESTS FOR: _try_parse_arguments
