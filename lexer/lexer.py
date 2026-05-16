@@ -1,4 +1,4 @@
-from lexer.tokens import Token, TokenType, KEYWORDS, TYPE_KEYWORDS, BOOL_LITERALS, BOOL_VALUES, PUNCTUATION, OPERATORS
+from lexer.tokens import Token, TokenType, KEYWORDS, BOOL_LITERALS, BOOL_VALUES, PUNCTUATION, OPERATORS
 from lexer.stream_reader import StreamReader, ETX
 from config import LexerConfig
 
@@ -80,7 +80,7 @@ class Lexer:
             self.reader.advance()
             
         value_str = "".join(value_chars)
-        token_type = KEYWORDS.get(value_str) or TYPE_KEYWORDS.get(value_str) or BOOL_LITERALS.get(value_str) or TokenType.IDENTIFIER
+        token_type = KEYWORDS.get(value_str) or BOOL_LITERALS.get(value_str) or TokenType.IDENTIFIER
         value = BOOL_VALUES.get(value_str, value_str)
 
         return Token(token_type, value, start_line, start_col, start_offset)
