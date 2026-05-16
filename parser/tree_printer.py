@@ -29,6 +29,16 @@ class TreePrinterVisitor(Visitor):
             self.current_label = ""
 
     # =========================================================================
+    # TYPE NODES
+    # =========================================================================
+
+    def visit_BuiltInTypeNode(self, node: BuiltInTypeNode) -> None:
+        self.print_node("BuiltInTypeNode", node.position, f"'{node.type.name}'")
+
+    def visit_CustomTypeNode(self, node: CustomTypeNode) -> None:
+        self.print_node("CustomTypeNode", node.position, f"'{node.name}'")
+
+    # =========================================================================
     # CORE STRUCTURES
     # =========================================================================
 
@@ -51,10 +61,12 @@ class TreePrinterVisitor(Visitor):
                 function.accept(self)
 
     def visit_FunctionDeclaration(self, node: FunctionDeclaration) -> None:
-        ret_type = node.return_type or "void"
-
-        self.print_node("FunctionDeclaration", node.position, f"'{node.name}' -> '{ret_type}'")
+        self.print_node("FunctionDeclaration", node.position, f"'{node.name}'")
         
+        if node.return_type:
+            with self.branch("return_type", False):
+                node.return_type.accept(self)
+                
         for parameter in node.parameters:
             with self.branch("parameter", False):
                 parameter.accept(self)
@@ -73,7 +85,9 @@ class TreePrinterVisitor(Visitor):
         self.print_node("EnumItem", node.position, f"'{node.name}'{val_str}")
 
     def visit_Parameter(self, node: Parameter) -> None:
-        self.print_node("Parameter", node.position, f"'{node.name}' : '{node.type_name}'")
+        self.print_node("Parameter", node.position, f"'{node.name}'")
+        with self.branch("type", node.default_value is None):
+            node.type_node.accept(self)
         if node.default_value:
             with self.branch("default_value", True):
                 node.default_value.accept(self)
@@ -270,8 +284,9 @@ class TreePrinterVisitor(Visitor):
         with self.branch("operand", True): node.operand.accept(self)
 
     def visit_CastExpression(self, node: CastExpression) -> None:
-        self.print_node("CastExpression", node.position, f"as '{node.target_type}'")
-        with self.branch("operand", True): node.operand.accept(self)
+        self.print_node("CastExpression", node.position, "as")
+        with self.branch("operand", False): node.operand.accept(self)
+        with self.branch("target_type", True): node.target_type.accept(self)
 
     # =========================================================================
     # LITERALS & IDENTIFIERS
@@ -297,12 +312,7 @@ class TreePrinterVisitor(Visitor):
     # =========================================================================
 
     def visit_FunctionCallExpression(self, node: FunctionCallExpression) -> None:
-        self.print_node("FunctionCallExpression", node.position)
-        has_args = len(node.arguments) > 0
-        
-        with self.branch("callee", not has_args):
-            node.callee.accept(self)
-            
+        self.print_node("FunctionCallExpression", node.position, f"'{node.function_name}()'")
         for i, arg in enumerate(node.arguments):
             with self.branch("arg", i == len(node.arguments) - 1):
                 arg.accept(self)
@@ -319,12 +329,6 @@ class TreePrinterVisitor(Visitor):
         with self.branch("object", not has_args):
             node.object_expr.accept(self)
             
-        for i, arg in enumerate(node.arguments):
-            with self.branch("arg", i == len(node.arguments) - 1):
-                arg.accept(self)
-
-    def visit_TypeInstantiationExpression(self, node: TypeInstantiationExpression) -> None:
-        self.print_node("TypeInstantiationExpression", node.position, f"'{node.type_keyword}'")
         for i, arg in enumerate(node.arguments):
             with self.branch("arg", i == len(node.arguments) - 1):
                 arg.accept(self)
