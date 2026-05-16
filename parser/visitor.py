@@ -15,6 +15,12 @@ class Visitor(ABC):
         return node.accept(self)
 
     @abstractmethod
+    def visit_BuiltInTypeNode(self, node: 'BuiltInTypeNode') -> Any: pass
+    
+    @abstractmethod
+    def visit_CustomTypeNode(self, node: 'CustomTypeNode') -> Any: pass
+
+    @abstractmethod
     def visit_Program(self, node: 'Program') -> Any: pass
 
     @abstractmethod
@@ -163,5 +169,3 @@ class Visitor(ABC):
     @abstractmethod
     def visit_MethodCallExpression(self, node: 'MethodCallExpression') -> Any: pass
     
-    @abstractmethod
-    def visit_TypeInstantiationExpression(self, node: 'TypeInstantiationExpression') -> Any: pass
