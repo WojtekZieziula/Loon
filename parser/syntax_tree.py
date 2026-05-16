@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 from typing import List, Dict, Optional, Any, TYPE_CHECKING
 from abc import ABC, abstractmethod
+from enum import Enum, auto
 
 if TYPE_CHECKING:
     from parser.visitor import Visitor
@@ -9,6 +10,16 @@ if TYPE_CHECKING:
 class Position:
     line: int
     column: int
+    
+class BuiltInType(Enum):
+    INT = auto()
+    FLOAT = auto()
+    BOOL = auto()
+    STRING = auto()
+    FILE = auto()
+    DIRECTORY = auto()
+    FILESET = auto()
+    ERROR = auto()
 
 # --- BASE CLASSES ---
 
@@ -27,6 +38,24 @@ class Expression(SyntaxNode):
     """Base class for expressions"""
     pass
 
+# --- TYPE NODES ---
+
+@dataclass
+class BuiltInTypeNode(SyntaxNode):
+    position: Position
+    type: BuiltInType
+    
+    def accept(self, visitor: 'Visitor') -> Any: return visitor.visit_BuiltInTypeNode(self)
+
+@dataclass
+class CustomTypeNode(SyntaxNode):
+    position: Position
+    name: str
+    
+    def accept(self, visitor: 'Visitor') -> Any: return visitor.visit_CustomTypeNode(self)
+
+TypeNode = BuiltInTypeNode | CustomTypeNode
+
 # --- NODE CLASSES ---
 
 @dataclass
@@ -39,7 +68,7 @@ class Program(SyntaxNode):
 class FunctionDeclaration(SyntaxNode):
     position: Position
     name: str
-    return_type: Optional[str]
+    return_type: Optional[TypeNode]
     parameters: List['Parameter']
     body: 'Block'
 
@@ -67,7 +96,7 @@ class EnumItem(SyntaxNode):
 @dataclass
 class Parameter(SyntaxNode):
     position: Position
-    type_name: str
+    type_node: TypeNode
     name: str
     default_value: Optional[Expression] = None
 
@@ -247,7 +276,7 @@ class GreaterThanOrEqualExpression(Expression):
 
 @dataclass 
 class IsExpression(Expression):
-    position: Position; left: Expression; right: Expression
+    position: Position; left: Expression; right: TypeNode
     def accept(self, visitor: 'Visitor') -> Any: return visitor.visit_IsExpression(self)
 
 # --- ARITHMETIC EXPRESSIONS ---
@@ -310,7 +339,7 @@ class StringLiteralExpression(Expression):
 
 @dataclass 
 class CastExpression(Expression):
-    position: Position; operand: Expression; target_type: str
+    position: Position; operand: Expression; target_type: TypeNode    
     def accept(self, visitor: 'Visitor') -> Any: return visitor.visit_CastExpression(self)
 
 @dataclass 
@@ -320,7 +349,7 @@ class IdentifierExpression(Expression):
 
 @dataclass 
 class FunctionCallExpression(Expression):
-    position: Position; callee: Expression; arguments: List[Expression]
+    position: Position; function_name: str; arguments: List[Expression]
     def accept(self, visitor: 'Visitor') -> Any: return visitor.visit_FunctionCallExpression(self)
 
 @dataclass 
@@ -332,8 +361,3 @@ class PropertyAccessExpression(Expression):
 class MethodCallExpression(Expression):
     position: Position; object_expr: Expression; method_name: str; arguments: List[Expression]
     def accept(self, visitor: 'Visitor') -> Any: return visitor.visit_MethodCallExpression(self)
-
-@dataclass 
-class TypeInstantiationExpression(Expression):
-    position: Position; type_keyword: str; arguments: List[Expression]
-    def accept(self, visitor: 'Visitor') -> Any: return visitor.visit_TypeInstantiationExpression(self)
