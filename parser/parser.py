@@ -3,11 +3,6 @@ from lexer.tokens import Token, TokenType
 from parser.error_handler import ErrorHandler
 from parser.syntax_tree import *
 
-TYPE_KEYWORD_TOKENS = {
-    TokenType.INT, TokenType.FLOAT, TokenType.BOOL, TokenType.STRING, 
-    TokenType.FILE, TokenType.DIRECTORY, TokenType.FILESET, TokenType.ERROR
-}
-
 ASSIGNMENT_NODES = {
     TokenType.ASSIGN: AssignmentExpression,
     TokenType.PLUS_ASSIGN: AddAssignmentExpression,
@@ -49,6 +44,17 @@ LITERAL_NODES = {
     TokenType.STRING_LITERAL: StringLiteralExpression,
     TokenType.TRUE: BoolLiteralExpression,
     TokenType.FALSE: BoolLiteralExpression
+}
+
+BUILTIN_TYPE_NAMES = {
+    "int": BuiltInType.INT,
+    "float": BuiltInType.FLOAT,
+    "bool": BuiltInType.BOOL,
+    "string": BuiltInType.STRING,
+    "File": BuiltInType.FILE,
+    "Directory": BuiltInType.DIRECTORY,
+    "Fileset": BuiltInType.FILESET,
+    "Error": BuiltInType.ERROR
 }
 
 class Parser:
@@ -208,7 +214,7 @@ class Parser:
         )
 
     def _try_parse_function_def(self) -> FunctionDeclaration | None:
-        """function_def = identifier, "(", [ parameters ], ")", [ type ], block ;"""
+        """function_def = identifier, "(", [ parameters ], ")", [ identifier ], block ;"""
         if self._current_token.type != TokenType.IDENTIFIER:
             return None
     
@@ -221,8 +227,9 @@ class Parser:
         parameters = self._try_parse_parameters()
         # ')'
         self._require_token(TokenType.RPAREN, "Expected ')' after parameters.")
-        # [ type ]
-        return_type = self._try_parse_type()
+        # [ identifier ]
+        return_type = self._try_parse_type_node()
+        
         # block
         body = self._require_node(
             self._try_parse_block(),
@@ -252,39 +259,45 @@ class Parser:
         return params
 
     def _try_parse_single_parameter(self) -> Parameter | None:
-        """parameter = type, identifier, [ "=", expression ] ;"""
+        """parameter = identifier, identifier, [ "=", logic_or ] ;"""
         start_pos = self._get_pos()
 
-        param_type = self._try_parse_type()
+        param_type = self._try_parse_type_node()
         if not param_type:
             return None
         
         param_name = self._require_token(TokenType.IDENTIFIER, "Expected parameter name.")
 
         default_val = None
-        # [ "=", expression ]
+        # [ "=", logic_or ]
         if self._match_token(TokenType.ASSIGN):
             default_val = self._require_node(
-                self._try_parse_expression(),
+                self._try_parse_logic_or(),
                 "Expected expression after '=' for default parameter value."
             )
 
         return Parameter(
             position=start_pos,
-            type_name=param_type,
+            type_node=param_type,
             name=param_name,
             default_value=default_val
         )
+    
+    def _try_parse_type_node(self) -> TypeNode | None:
+        """ identifier """
+        if self._current_token.type != TokenType.IDENTIFIER:
+            return None
 
-    def _try_parse_type(self) -> str | None:
-        """type = type_keyword | identifier ;"""
-        if self._current_token.type in TYPE_KEYWORD_TOKENS or self._current_token.type == TokenType.IDENTIFIER:
-            # obiekt reprezentujacy typ albo bazowy enumerator albo obiekt reprezentujacy enuma
-            type_name = self._current_token.value
-            self.next_token()
-            return type_name
+        start_pos = self._get_pos()
+        type_str = self._current_token.value
+        self.next_token()
         
-        return None
+        type = BUILTIN_TYPE_NAMES.get(type_str)
+        
+        if type:
+            return BuiltInTypeNode(start_pos, type)
+        else:
+            return CustomTypeNode(start_pos, type_str)
 
     def _try_parse_block(self) -> Block | None:
         """block = "{", { statement }, "}" ;"""
@@ -308,7 +321,7 @@ class Parser:
     def _try_parse_statement(self) -> Statement | None:
         """
         statement = block | if_stmt | while_stmt | foreach_stmt | try_catch_stmt | 
-                    return_stmt | break_stmt | continue_stmt | expression_stmt | enum_def ;
+                    return_stmt | break_stmt | continue_stmt | assignment_statement ;
         """
         statement_parsers = (
             self._try_parse_block,
@@ -319,18 +332,17 @@ class Parser:
             self._try_parse_return_stmt,
             self._try_parse_break_stmt,
             self._try_parse_continue_stmt,
-            self._try_parse_enum_def,
-            self._try_parse_expression_stmt
+            self._try_parse_assignment_statement
         )
         for try_parse_statement in statement_parsers:
             if stmt := try_parse_statement():
                 return stmt
         return None
-    
+
     def _try_parse_if_stmt(self) -> IfStatement | None:
         """
-        if_stmt = "if", "(", expression, ")", block, 
-                  { "elif", "(", expression, ")", block }, 
+        if_stmt = "if", "(", logic_or, ")", block, 
+                  { "elif", "(", logic_or, ")", block }, 
                   [ "else", block ] ;
         """
         if self._current_token.type != TokenType.IF:
@@ -339,8 +351,8 @@ class Parser:
         start_pos = self._get_pos()
         self.next_token() # 'if'
 
-        # '(', expression, ')'
-        condition = self._parse_parenthesized_expression("'if' condition")
+        # '(', logic_or, ')'
+        condition = self._parse_parenthesized_logic_or("'if' condition")
         # block
         body = self._require_node(
             self._try_parse_block(),
@@ -352,7 +364,7 @@ class Parser:
             elif_pos = self._get_pos()
             self.next_token()
             
-            elif_cond = self._parse_parenthesized_expression("'elif' condition")
+            elif_cond = self._parse_parenthesized_logic_or("'elif' condition")
             
             elif_body = self._require_node(
                 self._try_parse_block(),
@@ -382,24 +394,25 @@ class Parser:
             else_body=else_body
         )
 
-    def _parse_parenthesized_expression(self, context_name: str) -> Expression:
+    def _parse_parenthesized_logic_or(self, context_name: str) -> Expression:
         self._require_token(TokenType.LPAREN, f"Expected '(' before {context_name}.")
         expr = self._require_node(
-            self._try_parse_expression(),
+            self._try_parse_logic_or(),
             f"Expected expression for {context_name}."
         )
         self._require_token(TokenType.RPAREN, f"Expected ')' after {context_name}.")
+        
         return expr
 
     def _try_parse_while_stmt(self) -> WhileStatement | None:
-        """while_stmt = "while", "(", expression, ")", block ;"""
+        """while_stmt = "while", "(", logic_or, ")", block ;"""
         if self._current_token.type != TokenType.WHILE:
             return None
             
         start_pos = self._get_pos()
         self.next_token() # 'while'
 
-        condition = self._parse_parenthesized_expression("'while' condition")
+        condition = self._parse_parenthesized_logic_or("'while' condition")
 
         body = self._require_node(
             self._try_parse_block(),
@@ -413,7 +426,7 @@ class Parser:
         )
 
     def _try_parse_foreach_stmt(self) -> ForeachStatement | None:
-        """foreach_stmt = "foreach", identifier, "in", expression, block ;"""
+        """foreach_stmt = "foreach", identifier, "in", logic_or, block ;"""
         if self._current_token.type != TokenType.FOREACH:
             return None
         
@@ -423,9 +436,9 @@ class Parser:
         iterator_name = self._require_token(TokenType.IDENTIFIER, "Expected iterator variable name after 'foreach'.")
         # 'in'
         self._require_token(TokenType.IN, f"Expected 'in' after iterator name '{iterator_name}'.")
-        # expression
+        # logic_or
         collection = self._require_node(
-            self._try_parse_expression(),
+            self._try_parse_logic_or(),
             "Expected expression for collection after 'in'."
         )
         # block
@@ -502,14 +515,14 @@ class Parser:
         )
 
     def _try_parse_return_stmt(self) -> ReturnStatement | None:
-        """return_stmt = "return", [ expression ], ";" ;"""
+        """return_stmt = "return", [ logic_or ], ";" ;"""
         
         if self._current_token.type != TokenType.RETURN:
             return None
             
         start_pos = self._get_pos()
         self.next_token() # 'return'
-        expr = self._try_parse_expression() 
+        expr = self._try_parse_logic_or() 
         self._require_token(TokenType.SEMICOLON, "Expected ';' after return statement.")
         
         return ReturnStatement(
@@ -541,23 +554,33 @@ class Parser:
         
         return ContinueStatement(position=start_pos)
 
-    def _try_parse_expression_stmt(self) -> ExpressionStatement | None:
-        """expression_stmt = expression, ";" ;"""
+    def _try_parse_assignment_statement(self) -> ExpressionStatement | None:
+        """assignment_statement = postfix, [ assignment_op, logic_or ], ";" ;"""
         start_pos = self._get_pos()
-        expr = self._try_parse_expression()
 
-        if not expr:
-            return None            
-        self._require_token(TokenType.SEMICOLON, "Expected ';' after expression.")
-
+        # postfix
+        left = self._try_parse_postfix()
+        if not left:
+            return None
+        
+        # [ assignment_op, logic_or ]
+        NodeClass = ASSIGNMENT_NODES.get(self._current_token.type)
+        if NodeClass:
+            op_pos = self._get_pos()
+            self.next_token()
+            
+            right = self._require_node(
+                self._try_parse_logic_or(),
+                "Expected expression after assignment operator."
+            )
+            left = NodeClass(op_pos, left, right)
+        
+        self._require_token(TokenType.SEMICOLON, "Expected ';' at the end of statement.")
+        
         return ExpressionStatement(
             position=start_pos,
-            expression=expr
+            expression=left
         )
-
-    def _try_parse_expression(self) -> Expression | None:
-        """expression = assignment ;"""
-        return self._try_parse_assignment()
     
     def _parse_binary_once(self, parse_next_level, node_dict: dict) -> Expression | None:
         """left, [ op, left ]"""
@@ -600,10 +623,6 @@ class Parser:
 
         return left
 
-    def _try_parse_assignment(self) -> Expression | None:
-        """assignment = logic_or, [ assignment_op, logic_or ] ;"""
-        return self._parse_binary_once(self._try_parse_logic_or, ASSIGNMENT_NODES)
-
     def _try_parse_logic_or(self) -> Expression | None:
         """logic_or = logic_and, { "or", logic_and } ;"""
         return self._parse_binary_loop(self._try_parse_logic_and, {TokenType.OR: OrExpression})
@@ -617,7 +636,7 @@ class Parser:
         return self._parse_binary_once(self._try_parse_relational, EQUALITY_NODES)
 
     def _try_parse_relational(self) -> Expression | None:
-        """relational = additive, [ ( ("<" | "<=" | ">" | ">="), additive ) | ( "is", type ) ] ;"""
+        """relational = additive, [ ( ("<" | "<=" | ">" | ">="), additive ) | ( "is", identifier ) ] ;"""
         left = self._try_parse_additive()
         if not left:
             return None
@@ -626,12 +645,14 @@ class Parser:
         if self._current_token.type == TokenType.IS:
             op_pos = self._get_pos()
             self.next_token() # 'is'            
-            target_type = self._try_parse_type()
-            if not target_type:
-                self._report_error("Expected type after 'is' operator.")
+            
+            target_type_node = self._try_parse_type_node()
+            
+            if not target_type_node:
+                self._report_error("Expected identifier (type name) after 'is' operator.")
                 raise Exception("Compilation aborted due to syntax errors.")
-            right_expr = IdentifierExpression(self._get_pos(), target_type)
-            return IsExpression(op_pos, left, right_expr)
+                
+            return IsExpression(op_pos, left, target_type_node)
 
         # relational operators
         NodeClass = RELATIONAL_NODES.get(self._current_token.type)
@@ -676,7 +697,7 @@ class Parser:
         return self._try_parse_cast()
 
     def _try_parse_cast(self) -> Expression | None:
-        """cast = postfix, { "as", type } ;"""
+        """cast = postfix, { "as", identifier } ;"""
         left = self._try_parse_postfix()
         if not left:
             return None
@@ -685,7 +706,7 @@ class Parser:
             op_pos = self._get_pos()
             self.next_token()
             
-            target_type = self._try_parse_type()
+            target_type = self._try_parse_type_node()
             if not target_type:
                 self._report_error("Expected type after 'as'.")
                 raise Exception("Compilation aborted due to syntax errors.")
@@ -720,25 +741,22 @@ class Parser:
     def _try_parse_base_expr(self) -> Expression | None:
         """
         base_expr = literal 
-                  | "(", expression, ")" 
-                  | type_instantiation 
+                  | "(", logic_or, ")" 
                   | identifier, [ "(", [ arguments ], ")" ] ;
         """
         return (
             self._try_parse_literal() or
-            self._try_parse_parenthesized_expression() or
-            # to sie zredukuje
-            self._try_parse_type_instantiation() or
+            self._try_parse_parenthesized_logic_or() or
             self._try_parse_identifier_or_call()
         )
     
-    def _try_parse_parenthesized_expression(self) -> Expression | None:
-        """ "(", expression, ")" """
-        
+    def _try_parse_parenthesized_logic_or(self) -> Expression | None:
+        """ "(", logic_or, ")" """
         if not self._match_token(TokenType.LPAREN):
             return None
+            
         expr = self._require_node(
-            self._try_parse_expression(),
+            self._try_parse_logic_or(),
             "Expected expression inside parentheses."
         )
         self._require_token(TokenType.RPAREN, "Expected ')' after expression.")
@@ -753,8 +771,6 @@ class Parser:
         start_pos = self._get_pos()
         name = self._current_token.value
         self.next_token()
-        
-        expr = IdentifierExpression(start_pos, name)
 
         if self._current_token.type == TokenType.LPAREN:
             call_pos = self._get_pos()
@@ -763,38 +779,19 @@ class Parser:
             args = self._try_parse_arguments()
             self._require_token(TokenType.RPAREN, f"Expected ')' after arguments for function '{name}'.")
             
-            # dac tutaj nazwe funkcji zamiast obiektu id expression
-            return FunctionCallExpression(call_pos, expr, args)
+            return FunctionCallExpression(call_pos, name, args)
             
-        # tutaj tworzyc id expression
-        return expr
-
-    def _try_parse_type_instantiation(self) -> Expression | None:
-        """type_instantiation = type_keyword, "(", [ arguments ], ")" ;"""
-        token = self._current_token
-        
-        if token.type not in TYPE_KEYWORD_TOKENS:
-            return None
-            
-        start_pos = self._get_pos()
-        type_name = token.value
-        self.next_token()
-        
-        self._require_token(TokenType.LPAREN, f"Expected '(' after type keyword '{type_name}'.")
-        args = self._try_parse_arguments()
-        self._require_token(TokenType.RPAREN, f"Expected ')' after arguments for '{type_name}'.")
-        
-        return TypeInstantiationExpression(start_pos, type_name, args)
+        return IdentifierExpression(start_pos, name)
 
     def _try_parse_arguments(self) -> List[Expression]:
-        """arguments = expression, { ",", expression } ;"""
-        first_arg = self._try_parse_expression()
+        """arguments = logic_or, { ",", logic_or } ;"""
+        first_arg = self._try_parse_logic_or()
         if not first_arg:
             return []
 
         args = [first_arg]
         args.extend(self._parse_comma_separated(
-            self._try_parse_expression,
+            self._try_parse_logic_or,
             "Expected expression after ','."
         ))
 
