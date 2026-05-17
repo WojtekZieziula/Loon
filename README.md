@@ -6,7 +6,7 @@
 
 #### 1.1. Wymagania funkcjonalne
 
-* Silne i statyczne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`), złożonych (`File`, `Fileset`, `Directory`, `Error`) oraz wyliczeniowych, wspierane przez mechanizm lokalnej inferencji typów oraz inteligentnego rzutowania (Smart Casting) wewnątrz instrukcji warunkowych.
+* Silne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`), złożonych (`File`, `Fileset`, `Directory`, `Error`) oraz wyliczeniowych, wspierane przez mechanizm lokalnej inferencji typów oraz rygorystyczną, dynamiczną weryfikację typów.
 * Interakcja z użytkownikiem poprzez konsolę (`print`, `input`) oraz obsługa standardowych strumieni `stdin`, `stdout` i `stderr`.
 * Bezpośrednie skanowanie struktury katalogów za pomocą dedykowanego konstruktora kolekcji (`Fileset`), tworzenie bezpiecznych "uchwytów" do pojedynczych bytów (`File`, `Directory`) oraz wykonywanie operacji dyskowych (kopiowanie, przenoszenie, usuwanie, zmiana nazw) poprzez wywoływanie metod na tych obiektach.
 * Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz metody strumieniowe pozwalające na łańcuchowe filtrowanie, sortowanie i iterację po wynikach wyszukiwania z wykorzystaniem niejawnego kontekstu ewaluacji i symbolu referencji (`$`).
@@ -16,18 +16,19 @@
 #### 1.2. Wymagania niefunkcjonalne
 
 * Interpreter oraz wbudowane mechanizmy języka (np. obsługa ścieżek bezwzględnych) są projektowane natywnie dla systemów z rodziny Linux/POSIX.
-* Interpreter zrealizowany w języku Python, oparty na potoku przetwarzania (StreamReader -> Lexer -> Parser -> AST -> Visitor).
+* Interpreter zrealizowany w języku Python, oparty na potoku przetwarzania: StreamReader -> Lexer -> Parser -> Interpreter.
 * Całkowita niemutowalność reprezentacji danych w pamięci (zmiennych i obiektów) w celu zapobiegania ukrytym efektom ubocznym wewnątrz logiki skryptu (np. niejawnej modyfikacji oryginalnego zbioru plików wewnątrz funkcji).
 * Bezwzględne przerywanie skryptu w przypadku nieobsłużonych błędów (np. brak uprawnień do pliku).
 * Optymalizacja zużycia pamięci poprzez przekazywanie typów złożonych przez referencję oraz realizację kolekcji w oparciu o zbiory uporządkowane (Tree Sets), co gwarantuje natychmiastowy i deterministyczny, alfabetyczny porządek obiektów (na podstawie pełnej ścieżki).
 * Standaryzacja komunikatów o błędach za pomocą wbudowanego, niemutowalnego obiektu `Error` oraz globalnych literałów wyliczeniowych (np. `IOError`, `ValueError`). Każdy błąd musi informować użytkownika o dokładnej lokalizacji problemu (numer linii i kolumny), źródle awarii oraz jasno precyzować naturę usterki.
-* Mechanizm akumulacji błędów na etapie parsowania, pozwalający na znalezienie i wypisanie wielu usterek składniowych podczas pojedynczego uruchomienia interpretera, zamiast przerywania pracy po pierwszym błędzie.
+* Precyzyjne raportowanie błędów leksykalnych i składniowych z dokładnym wskazaniem ich lokalizacji w kodzie źródłowym (numer linii i kolumny). Wykrycie nieprawidłowości na etapie budowy drzewa natychmiastowo przerywa analizę.
+* Dynamiczna weryfikacja semantyczna - wszelkie błędy takie jak odwołania do niezadeklarowanych zmiennych czy błędne wywołania funkcji są natychmiastowo wyłapywane w trakcie ewaluacji kodu przez interpreter, co skutkuje bezpiecznym przerwaniem działania skryptu.
 
 ---
 
 ### 2. Typy danych i zmienne
 
-Język charakteryzuje się statycznym i silnym typowaniem. Dzięki lokalnej inferencji typów programista nie musi jawnie określać typu zmiennej podczas jej inicjalizacji, jednak raz ustalony typ jest rygorystycznie pilnowany przez analizator semantyczny podczas kolejnych przypisań i wykonywania operacji. W celu zapewnienia większej elastyczności i zwiększenia wygody użytkownika zdefiniowana została zamknięta lista dozwolonych, niejawnych konwersji.
+Język charakteryzuje się silnym typowaniem z dynamiczną weryfikacją w czasie wykonania. Dzięki lokalnej inferencji typów programista nie musi jawnie określać typu zmiennej podczas jej inicjalizacji, jednak raz ustalony typ jest rygorystycznie pilnowany przez interpreter podczas kolejnych przypisań i wykonywania operacji. W celu zapewnienia większej elastyczności i zwiększenia wygody użytkownika zdefiniowana została zamknięta lista dozwolonych, niejawnych konwersji.
 
 #### 2.1. Wbudowane typy danych
 
@@ -81,7 +82,7 @@ Język operuje na 9 podstawowych typach danych:
 
 7. **`Fileset`**
    * Reprezentuje kolekcję unikalnych obiektów typu `File` oraz `Directory`. 
-   * Architektonicznie jest to zbiór uporządkowany (Tree Set). Nie posiada indeksów numerycznych, jednak gwarantuje, że elementy są w nim zawsze trzymane i iterowane w stałym, deterministycznym porządku alfabetycznym (rosnąco) według ich pełnej ścieżki dostępu (`.path`).
+   * Architektonicznie bazuje na strukturze zbioru uporządkowanego (Tree Set), nie posiada on indeksów numerycznych. Domyślnie elementy są w nim trzymane i iterowane w stałym, deterministycznym porządku alfabetycznym (rosnąco) według ścieżki. Porządek iteracji może jednak zostać zmieniony w wyniku użycia wbudowanych metod sortujących (np. .order_descending()), które zwracają nową instancję zbioru z zachowaniem ustalonej kolejności.
    * Zbiór nie dopuszcza duplikatów. Interpreter ocenia tożsamość obiektów wyłącznie na podstawie ich właściwości `.path`. 
    * **Właściwości:**
       * `.count` -> zwraca typ `int` (aktualna ilość wszystkich elementów w zbiorze).
@@ -96,7 +97,7 @@ Język operuje na 9 podstawowych typach danych:
       * `.source` -> zwraca typ `string` (informacja o źródle błędu, np. numer linii w kodzie: `"Line 42"`).
 
 9. **Typy Wyliczeniowe**
-   * Język pozwala na definiowanie własnych, nazwanych typów wyliczeniowych za pomocą składni klamrowej poprzedzonej słowem kluczowym `enum`. Typy te mogą być deklarowane **globalnie** (co pozwala na używanie ich jako typów parametrów między funkcjami) lub **lokalnie** (tylko na potrzeby wewnętrznej funkcji).
+   * Język pozwala na definiowanie własnych, nazwanych typów wyliczeniowych za pomocą składni klamrowej poprzedzonej słowem kluczowym `enum`. Typy te mogą być deklarowane **wyłącznie globalnie**.
    * Konstruktor automatycznie i niejawnie przypisuje wartościom kolejne liczby całkowite (indeksowane od `0`). Programista może jednak **jawnie nadpisać wartość liczbową** dla wybranego literału za pomocą operatora przypisania. Kolejne literały będą kontynuować inkrementację od ostatniej podanej wartości.
    
    *Przykład:*
@@ -108,7 +109,7 @@ Język operuje na 9 podstawowych typach danych:
          FATAL        # kontynuuje od 404, więc wynosi 405
      }
      ```
-    * Typy wyliczeniowe podlegają ścisłym regułom unikalności, a ich naruszenie generuje błąd semantyczny:
+    * Typy wyliczeniowe podlegają ścisłym regułom unikalności, a ich naruszenie wyłapywane jest przez Parser już na etapie budowy drzewa obiektów i generuje błąd składniowy:
         * **Unikalność kluczy:** Wewnątrz jednego typu wyliczeniowego nazwy składowych nie mogą się powtarzać (np. `enum Color { RED, RED }` jest zabronione).
         * **Unikalność wartości:** Przypisane wartości liczbowe nie mogą się dublować.
     
@@ -117,20 +118,20 @@ Język operuje na 9 podstawowych typach danych:
     enum Color { 
         RED,         # domyślnie 0
         GREEN,       # domyślnie 1
-        BLUE = 0     # BŁĄD SEMANTYCZNY: Wartość 0 jest już przypisana do RED
+        BLUE = 0     # BŁĄD SKŁADNIOWY: Wartość 0 jest już przypisana do RED
     }
     ```
    * Dostęp do poszczególnych wartości odbywa się poprzez notację kropkową wywoływaną na nazwie typu: `Status.START`.
-   * Wartości wyliczeniowe można porównywać operatorami równości (`==`, `!=`), rzutować na tekst operatorem `as string` (zwraca dokładną nazwę literału, np. `"ERROR"`) oraz rzutować na liczbę operatorem `as int` (zwraca wewnętrzny indeks/kod błędu).
+   * Wartości wyliczeniowe można porównywać operatorami równości (`==`, `!=`), rzutować na tekst operatorem `as string` (zwraca dokładną nazwę literału, np. `"ERROR"`) oraz rzutować na liczbę operatorem `as int` (zwraca przypisaną do literału wartość liczbową).
    * Interpreter dostarcza również gotowy zestaw wbudowanych literałów wyliczeniowych, dedykowanych wyłącznie do obsługi błędów (wartości: `ValueError`, `PermissionError`, `IOError`, `LimitExceeded`, `ArithmeticError`, `UnknownError`). Posiadają one na sztywno przypisane kody systemowe (zgodnie z tabelą w sekcji 7.4). Są one traktowane jako globalne stałe i używa się ich bezpośrednio (bez kropki).
 
 #### 2.2. Deklaracja, inicjalizacja, ponowne przypisanie i mutowalność
 
-* Programista nie podaje jawnie typu zmiennej podczas jej deklaracji (z jedynym wyjątkiem parametrów w definicjach funkcji). We wszystkich innych przypadkach typ jest automatycznie dedukowany przez analizator semantyczny na podstawie wartości przypisanej po prawej stronie znaku równości (bądź niejawnie narzucany, jak w przypadku zmiennej w bloku `catch`).
-    * *Przykład:* `x = 5;`              (Analizator wie, że `x` to `int`)
-    * *Przykład:* `text = "hello";`     (Analizator wie, że `tekst` to `string`)
+* Programista nie podaje jawnie typu zmiennej podczas jej deklaracji (z jedynym wyjątkiem parametrów w definicjach funkcji). We wszystkich innych przypadkach typ jest automatycznie dedukowany przez interpreter na podstawie wartości przypisanej po prawej stronie znaku równości (bądź niejawnie narzucany, jak w przypadku zmiennej w bloku `catch`).
+    * *Przykład:* `x = 5;`              (Interpreter ustala, że `x` to `int`)
+    * *Przykład:* `text = "hello";`     (Interpreter ustala, że `text` to `string`)
 * Język nie dopuszcza deklaracji zmiennej bez jej natychmiastowej inicjalizacji.
-* Mimo braku słów kluczowych typów przy zmiennych, język pozostaje silnie i statycznie typowany. Typ zmiennej zostaje "zamrożony" w momencie jej pierwszej inicjalizacji. Próba przypisania do niej później wartości o innym typie zostanie zablokowana.
+* Mimo braku słów kluczowych typów przy zmiennych, język pozostaje silnie typowany. Typ zmiennej zostaje "zamrożony" w pamięci interpretera w momencie jej pierwszej inicjalizacji. Próba przypisania do niej później wartości o innym typie zostanie zablokowana i wygeneruje błąd semantyczny, który natychmiastowo przerwie działanie skryptu.
     * *Przykład:* 
         ```
         counter = 0;                    # Utworzenie zmiennej typu int
@@ -150,7 +151,7 @@ Język operuje na 9 podstawowych typach danych:
         {
             y = x - 2;                  # Poprawne (x jest widoczne w bloku wewnętrznym)
         }
-        y = 12;                         # Błąd semantyczny - użycie zmiennej y poza blokiem kodu, w którym została zadeklarowana
+        print(y);                       # BŁĄD SEMANTYCZNY - odwołanie do niezadeklarowanej zmiennej y (poza jej blokiem życia)
         ```
 * Ze względu na brak słów kluczowych określających deklarację, język **nie obsługuje przykrywania zmiennych**. Użycie w bloku wewnętrznym identyfikatora, który istnieje już w bloku zewnętrznym, zawsze skutkuje przypisaniem nowej wartości do istniejącej zmiennej zewnętrznej, a nie utworzeniem nowej, lokalnej zmiennej.
     * *Przykład:*
@@ -164,21 +165,20 @@ Język operuje na 9 podstawowych typach danych:
         ```
 
 #### 2.4. Komentarze
-Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny całkowicie ignoruje wszystkie znaki znajdujące się po `#`, aż do napotkania znaku nowej linii, nie przekazując ich do analizatora składniowego.
+Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny wczytuje wszystkie znaki znajdujące się po symbolu `#` aż do napotkania znaku nowej linii i przekształca je w token. Następnie analizator składniowy celowo ignoruje te tokeny podczas budowy drzewa obiektów, dzięki czemu nie mają one żadnego wpływu na ewaluację i wykonanie skryptu.
 
 #### 2.5. Identyfikatory i zasady nazewnictwa
 
-Nazwy zmiennych, typów oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych zasad jest wyłapywane przez interpreter na różnych etapach analizy kodu, w zależności od natury błędu:
+Nazwy zmiennych, typów oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych zasad jest wyłapywane na różnych etapach przetwarzania kodu, w zależności od natury błędu:
 
 * Identyfikator może składać się wyłącznie z małych i wielkich liter alfabetu angielskiego (`a-z`, `A-Z`), cyfr (`0-9`) oraz znaku podkreślenia (`_`). Użycie niedozwolonego znaku (np. `@`, `&`) skutkuje **błędem leksykalnym**.
 * Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i prowadzi do **błędu leksykalnego**.
-* Maksymalna długość identyfikatora wynosi **255 znaków**.
+* Maksymalna długość identyfikatora wynosi **255 znaków**. Przekroczenie tego limitu jest wykrywane na etapie budowy tokenów i generuje **błąd leksykalny**.
 * Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
-* Identyfikator nie może być zarezerwowanym słowem kluczowym języka (np. `if`, `elif`, `while`, `int`, `File`, `true`, `false`, `is`). Próba użycia słowa kluczowego jako nazwy generuje **błąd składniowy**.
-* Nazwy wbudowanych literałów błędów (np. `ValueError`, `IOError`) są chronionymi stałymi globalnymi. Próba użycia ich jako nazwy własnej zmiennej zostanie zablokowana i wygeneruje **błąd semantyczny**.
-* Ponadto, wszystkie nazwy **funkcji wbudowanych** (np. `print`, `input`) znajdują się w chronionej przestrzeni nazw. Próba zadeklarowania funkcji o takiej samej nazwie zostanie zablokowana przez analizator semantyczny i wygeneruje **błąd semantyczny** (Redefinition of built-in identifier).
-* Z powyższych reguł wyłączony jest pojedynczy znak dolara (`$`). Jest to specjalny, wbudowany identyfikator referencyjny, pełniący rolę zmiennej lokalnej wyłącznie wewnątrz niejawnego kontekstu metod strumieniowych obiektu `Fileset` (np. `.where()` czy `.each()`). Próba przypisania do niego wartości (np. `$ = 5;`) lub użycia jako nazwy własnej funkcji skończy się błędem semantycznym.
-* Przestrzeń nazw dla **funkcji** oraz **typów wyliczeniowych** jest wspólna i chroniona. Próba zdefiniowania dwóch funkcji o tej samej nazwie, dwóch typów wyliczeniowych o tej samej nazwie, lub typ wyliczeniowy o nazwie istniejącej funkcji (i odwrotnie) zostanie zablokowana i wygeneruje **błąd semantyczny** (Redefinition of identifier).
+* Identyfikator nie może być zarezerwowanym słowem kluczowym (`if`, `elif`, `else`, `while`, `foreach`, `in`, `break`, `continue`, `return`, `and`, `or`, `as`, `is`, `enum`). Próba ich użycia jako nazwy zmiennej wygeneruje **błąd składniowy**.
+* Nazwy wbudowanych typów danych (`int`, `float`, `bool`, `string`, `File`, `Directory`, `Fileset`, `Error`), wbudowanych literałów błędów (np. `ValueError`, `IOError`), wbudowanych stałych logicznych (`true`, `false`) oraz funkcji wbudowanych (`print`, `input`) leksykalnie są traktowane jako zwykłe identyfikatory. Dzięki temu kod taki jak `int = 10;`, `true = false;` czy `print = 12;` pomyślnie przechodzi etap parsowania i budowy drzewa. Jednak próba ich nadpisania, modyfikacji lub redefinicji zostanie zablokowana na etapie wykonania przez interpreter i wygeneruje **błąd semantyczny**.
+* Z powyższych reguł wyłączony jest pojedynczy znak dolara (`$`). Jest to specjalny, wbudowany identyfikator referencyjny, pełniący rolę zmiennej lokalnej wyłącznie wewnątrz niejawnego kontekstu metod strumieniowych obiektu `Fileset` (np. `.where()` czy `.each()`). Próba przypisania do niego wartości (np. `$ = 5;`) lub użycia jako nazwy własnej funkcji skończy się **błędem semantycznym**.
+* Przestrzeń nazw dla **funkcji** oraz **typów wyliczeniowych** tworzonych przez programistę jest wspólna i chroniona. Próba zdefiniowania dwóch funkcji o tej samej nazwie, dwóch typów wyliczeniowych o tej samej nazwie, lub typu wyliczeniowego o nazwie istniejącej funkcji (i odwrotnie) zostanie zablokowana przez Parser na etapie budowania drzewa obiektów i wygeneruje **błąd składniowy**.
 
 ---
 
