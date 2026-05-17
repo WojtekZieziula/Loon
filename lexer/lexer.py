@@ -1,10 +1,9 @@
-from tokens import Token, TokenType, KEYWORDS, TYPE_KEYWORDS, BOOL_LITERALS, BOOL_VALUES, PUNCTUATION, OPERATORS
-from stream_reader import StreamReader, ETX
-from config import InterpreterConfig
-
+from lexer.tokens import Token, TokenType, KEYWORDS, BOOL_LITERALS, BOOL_VALUES, PUNCTUATION, OPERATORS
+from lexer.stream_reader import StreamReader, ETX
+from config import LexerConfig
 
 class Lexer:
-    def __init__(self, reader: StreamReader, config: InterpreterConfig = InterpreterConfig()) -> None:
+    def __init__(self, reader: StreamReader, config: LexerConfig = LexerConfig()) -> None:
         self.reader = reader
         self.config = config
 
@@ -16,7 +15,7 @@ class Lexer:
         start_line = self.reader.line
         start_col = self.reader.column
 
-        parsers = (
+        token_readers = (
             self._try_read_comment,
             self._try_read_dollar_identifier,
             self._try_read_identifier,
@@ -27,8 +26,8 @@ class Lexer:
             self._try_read_eof
         )
 
-        for parser in parsers:
-            token = parser(start_line, start_col, start_offset)
+        for try_read_token in token_readers:
+            token = try_read_token(start_line, start_col, start_offset)
             if token:
                 return token
             
@@ -81,7 +80,7 @@ class Lexer:
             self.reader.advance()
             
         value_str = "".join(value_chars)
-        token_type = KEYWORDS.get(value_str) or TYPE_KEYWORDS.get(value_str) or BOOL_LITERALS.get(value_str) or TokenType.IDENTIFIER
+        token_type = KEYWORDS.get(value_str) or BOOL_LITERALS.get(value_str) or TokenType.IDENTIFIER
         value = BOOL_VALUES.get(value_str, value_str)
 
         return Token(token_type, value, start_line, start_col, start_offset)
@@ -170,7 +169,7 @@ class Lexer:
             frac_part = frac_part * 10 + digit
             frac_count += 1
             self.reader.advance()
-            
+
         return frac_part / (10 ** frac_count)
 
     def _try_read_string(self, start_line: int, start_col: int, start_offset: int) -> Token | None:
@@ -182,21 +181,15 @@ class Lexer:
         value_chars = []
         escape_map = {'n': '\n', 't': '\t', '"': '"', '\\': '\\'}
 
-        while self.reader.current_char not in (ETX, '"'):
+        while self.reader.current_char not in (ETX, '"', '\n'):
             char = self.reader.current_char
 
             if len(value_chars) >= self.config.max_string_length:
                 raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: String literal exceeds maximum length of {self.config.max_string_length} characters.")
 
-            if char == '\n':
-                raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string. Strings cannot span multiple lines.")
-            
             if char == '\\':
                 self.reader.advance()
                 escaped_char = self.reader.current_char
-                
-                if escaped_char == ETX:
-                    raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string at end of file after escape character.")
                 
                 if escaped_char not in escape_map:
                     raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Invalid escape sequence '\\{escaped_char}'.")
@@ -207,8 +200,8 @@ class Lexer:
                 
             self.reader.advance()
             
-        if self.reader.current_char == ETX:
-            raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string at end of file.")
+        if self.reader.current_char == ETX or self.reader.current_char == '\n':
+            raise ValueError(f"[Lexical Error] Line {self.reader.line}, Column {self.reader.column}: Unterminated string.")
             
         self.reader.advance() # skip the closing quote '"'
         

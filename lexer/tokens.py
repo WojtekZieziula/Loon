@@ -31,16 +31,7 @@ class TokenType(Enum):
     OR = auto()
     AS = auto()
     IS = auto()
-
-    # Type keywords
-    INT = auto()
-    FLOAT = auto()
-    BOOL = auto()
-    STRING = auto()
-    FILE = auto()
-    DIRECTORY = auto()
-    FILESET = auto()
-    ERROR = auto()
+    ENUM = auto()
 
     # Operators
     PLUS = auto()               # +
@@ -92,7 +83,8 @@ KEYWORDS = {
     "and": TokenType.AND,
     "or": TokenType.OR,
     "as": TokenType.AS,
-    "is": TokenType.IS
+    "is": TokenType.IS,
+    "enum": TokenType.ENUM
 }
 
 
@@ -105,18 +97,6 @@ BOOL_LITERALS = {
 BOOL_VALUES = {
     "true": True,
     "false": False
-}
-
-
-TYPE_KEYWORDS = {
-    "int": TokenType.INT,
-    "float": TokenType.FLOAT,
-    "bool": TokenType.BOOL,
-    "string": TokenType.STRING,
-    "File": TokenType.FILE,
-    "Directory": TokenType.DIRECTORY,
-    "Fileset": TokenType.FILESET,
-    "Error": TokenType.ERROR
 }
 
 

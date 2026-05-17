@@ -19,29 +19,6 @@ class StreamReader:
         self._current_char_byte_length = 0
 
         self.advance()
-
-    @classmethod
-    def from_file(cls, file_path: str) -> 'StreamReader':
-        """Factory method to create a StreamReader directly from a file."""
-        if not os.path.exists(file_path):
-            raise FileNotFoundError(f"Source file not found: {file_path}")
-        
-        try:
-            file_stream = open(file_path, 'r', encoding='utf-8')
-        except OSError as e:
-            raise ValueError(f"Fatal error: Cannot read source file '{file_path}'. OS says: {e}") from e
-        
-        try:
-            return cls(file_stream)
-        except Exception:
-            file_stream.close()
-            raise
-    
-    @classmethod
-    def from_string(cls, text: str) -> 'StreamReader':
-        """Factory method to create a Reader from a raw string."""
-        string_stream = io.StringIO(text)
-        return cls(string_stream)
     
     def _read_next_char(self) -> str:
         """Internal method to read exactly 1 character from the stream."""
@@ -92,20 +69,4 @@ class StreamReader:
             self._peek_char = char if char != '' else ETX
             
         return self._peek_char
-
-    def close(self) -> None:
-        """Closes the underlying stream."""
-        if not self.stream.closed:
-            self.stream.close()
-
-    def __enter__(self) -> 'StreamReader':
-        """Enables the use of the 'with' statement."""
-        return self
-
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        """Automatically closes the stream when exiting the 'with' block, even if an error occurs."""
-        self.close()
-
-    def __del__(self) -> None:
-        self.close()
         
