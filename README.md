@@ -618,9 +618,9 @@ Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania 
 
 Proces analizy i wykonywania skryptu w języku został podzielony na fazy. Pierwsze napotkane naruszenie reguł natychmiastowo przerywa cały proces.
 
-* **Fazy analizy (Leksykalna, Składniowa, Semantyczna):** Wszystkie błędy wykryte na tych etapach (np. nierozpoznany symbol, błąd składniowy, redefinicja zmiennej, niezgodność typów) są traktowane jako błędy krytyczne. W przypadku napotkania nieprawidłowości, dany moduł natychmiastowo przerywa pracę i zgłasza wyjątek. Skrypt, w którym wykryto błąd na jakimkolwiek etapie wstępnym, nigdy nie przejdzie do fazy wykonania.
+* **Faza analizy wstępnej (Leksykalna i Składniowa):** Wszystkie błędy wykryte na tym etapie (np. nierozpoznany znak, brak średnika, próba redefinicji istniejącej funkcji) są traktowane jako krytyczne. W przypadku napotkania nieprawidłowości, dany moduł (Lexer lub Parser) natychmiastowo przerywa pracę i zgłasza wewnętrzny wyjątek. Główny proces uruchomieniowy przechwytuje go, loguje komunikat na standardowe wyjście błędów i kończy działanie. Skrypt, w którym wykryto błąd na etapie analizy wstępnej, nigdy nie przejdzie do fazy wykonania.
 
-* **Faza wykonania:** Podczas fizycznego wykonywania skryptu każdy błąd semantyczny oraz każdy nieobsłużony przez blok `try/catch` błąd czasu wykonania natychmiastowo i bezwarunkowo przerywa działanie programu.
+* **Faza wykonania:** Podczas fizycznego przechodzenia po drzewie obiektów, interpreter na bieżąco wyłapuje błędy semantyczne (np. niezgodność typów) oraz generuje błędy czasu wykonania. Każdy błąd semantyczny oraz każdy nieobsłużony przez blok `try/catch` błąd czasu wykonania natychmiastowo i bezwarunkowo przerywa działanie programu.
 
 Komunikaty o błędach zgłaszane przez interpreter na standardowe wyjście są ustandaryzowane i zawsze wskazują dokładną lokalizację problemu.
 
@@ -640,7 +640,7 @@ Wykrywane przez Parser, gdy ułożenie tokenów narusza gramatykę EBNF języka,
 
 #### 7.3. Błędy semantyczne
 
-Wykrywane w trakcie ewaluacji zbudowanego drzewa obiektów. Składnia jest poprawna, ale kod narusza zasady logiki i bezpieczeństwa języka.
+Wykrywane przez interpreter w trakcie ewaluacji zbudowanego drzewa obiektów. Składnia jest poprawna, ale kod narusza zasady logiki i bezpieczeństwa języka.
 * *Przykłady błędów:* Niezgodność typów w wyrażeniach arytmetycznych, próba nadpisania wbudowanego identyfikatora (np. wbudowanej funkcji systemowej), zduplikowanie nazwy składowej lub wartości liczbowej wewnątrz typu wyliczeniowego, próba użycia instrukcji `break` poza pętlą, czy próba sortowania zbioru po typie logicznym (`bool`).
 * *Przykładowe komunikaty:*
   * `[Semantic Error] Line 22, Column 5: Type mismatch. Cannot apply operator '+' to types 'Fileset' and 'int'.`
@@ -661,7 +661,7 @@ Język standaryzuje błędy czasu wykonania za pomocą 6 wbudowanych literałów
 | `ValueError` | **`1`** | Błędy logiczne w argumentach: nieudane rzutowanie typu (np. `"abc" as int`), niedozwolone znaki w nazwie pliku (np. w metodzie `.rename()`), przekazanie ujemnej liczby do metody `.take_first()` lub wywołanie metody `.first()` na pustym zbiorze `Fileset`. |
 | `PermissionError` | **`2`** | Próba modyfikacji, usunięcia lub odczytu pliku/katalogu bez odpowiednich uprawnień systemu operacyjnego. |
 | `IOError` | **`3`** | Błędy interakcji z dyskiem: fizyczny brak podanej ścieżki, blokada pliku przez inny proces, modyfikacja dysku przez zewnętrzny proces w trakcie działania skryptu lub konflikt typów na dysku (np. użycie konstruktora `Directory()` na ścieżce będącej plikiem). |
-| `LimitExceeded` | **`4`** | Osiągnięcie maksymalnej głębokości rekurencji (domyślnie 1000) przy przechodzeniu po drzewie dokumentu lub głębokich strukturach katalogów. |
+| `LimitExceeded` | **`4`** | Osiągnięcie maksymalnej głębokości rekurencji (domyślnie 1000) przy przechodzeniu po drzewie obiektów lub głębokich strukturach katalogów. |
 | `ArithmeticError` | **`5`** | Przepełnienie zakresu zmiennej (Overflow) lub matematyczna próba dzielenia przez zero. |
 | `UnknownError` | **`99`** | Pozostałe, niesklasyfikowane błędy. |
 
@@ -674,7 +674,7 @@ Język standaryzuje błędy czasu wykonania za pomocą 6 wbudowanych literałów
 
 ### 8. Struktura programu, uruchomienie i wejście/wyjście
 
-* Cały kod wykonywalny (logika, przypisania zmiennych, pętle) musi znajdować się wewnątrz definicji funkcji. Język **nie dopuszcza** zmiennych globalnych. Jedynym dozwolonym wyjątkiem na poziomie pliku są deklaracje funkcji oraz globalne definicje typów wyliczeniowych. Język zabrania również tworzenia funkcji zagnieżdżonych.
+* Cały kod wykonywalny (logika, przypisania zmiennych, pętle) musi znajdować się wewnątrz definicji funkcji. Język **nie dopuszcza** zmiennych globalnych. Jedynymi dozwolonymi strukturami na poziomie pliku są deklaracje funkcji oraz definicje typów wyliczeniowych. Język zabrania również tworzenia funkcji zagnieżdżonych oraz zagnieżdżonych definicji typów wyliczeniowych.
 
 * Interpreter jest aplikacją konsolową. Aby wykonać logikę zawartą w skrypcie, użytkownik musi wywołać interpreter, wskazując plik źródłowy, nazwę funkcji (stanowiącą punkt wejścia) oraz ewentualne argumenty, które ta funkcja przyjmuje.
 
@@ -693,7 +693,7 @@ Język standaryzuje błędy czasu wykonania za pomocą 6 wbudowanych literałów
 `python interpreter.py <plik.loon>`
   
 Oczekiwane wyjście (stdout):
-```text
+```
 Functions defined in tasks.loon:
 - log_event(string msg, LogLevel level)
 - check_depth(int current) int
@@ -703,9 +703,9 @@ Functions defined in tasks.loon:
 * Ze względu na specyfikę wiersza poleceń systemu operacyjnego, funkcje wywoływane bezpośrednio z konsoli mogą przyjmować wyłącznie argumenty wbudowanych typów prostych (`string`, `int`, `float`, `bool`). Wszystkie argumenty przekazywane przy uruchamianiu skryptu są mapowane na parametry wywoływanej funkcji ściśle pozycyjnie (kolejno od lewej do prawej). Z tego względu, w przypadku funkcji posiadających parametry opcjonalne (z wartościami domyślnymi), pominięcie jednego z nich wymaga pominięcia również wszystkich kolejnych.
 * Argumenty przekazane w konsoli jako tekst są automatycznie rzutowane przez interpreter na typy zgodne z sygnaturą wywoływanej funkcji (np. argument `"15"` zostanie rzutowany na `int`, jeśli funkcja takiego oczekuje).
 * Jeszcze przed uruchomieniem głównej logiki skryptu, interpreter waliduje parametry podane w konsoli. Operacja zostanie natychmiast przerwana, jeśli:
-  * Liczba podanych w konsoli argumentów nie zgadza się z ilością wymaganych parametrów pozycyjnych sygnatury wywoływanej funkcji (interpreter zgłosi błąd semantyczny).
-  * Użytkownik spróbuje wywołać jako punkt wejścia funkcję, która w swojej sygnaturze wymaga przyjęcia argumentu typu złożonego lub wyliczeniowego, np. `File`, `Directory`, `Fileset` lub `Error` (interpreter zgłosi błąd semantyczny).
-  * Rzutowanie tekstu z konsoli na wymagany typ prosty zakończy się niepowodzeniem, np. próba przekazania ciągu `"abc"` do parametru typu `int` (interpreter zgłosi błąd `ValueError`).
+  * Liczba podanych w konsoli argumentów nie zgadza się z ilością wymaganych parametrów pozycyjnych sygnatury wywoływanej funkcji (interpreter zgłosi **błąd semantyczny**).
+  * Użytkownik spróbuje wywołać jako punkt wejścia funkcję, która w swojej sygnaturze wymaga przyjęcia argumentu typu złożonego lub wyliczeniowego, np. `File`, `Directory`, `Fileset` lub `Error` (interpreter zgłosi **błąd semantyczny**).
+  * Rzutowanie tekstu z konsoli na wymagany typ prosty zakończy się niepowodzeniem, np. próba przekazania ciągu `"abc"` do parametru typu `int` (interpreter zgłosi **błąd czasu wykonania `ValueError`**).
 
 ---
 
@@ -865,25 +865,29 @@ cleanup_logs(string path) bool {
 
 ### 10. Architektura i sposób realizacji
 
-Interpreter języka Loon został zaprojektowany w oparciu o architekturę potokową - kod przechodzi przez każdy kolejny moduł, co pozwala na oddzielenie jego analizy od fizycznego wykonania.
+Interpreter języka Loon został zaprojektowany w oparciu o architekturę potokową - kod przechodzi przez kolejne moduły, co pozwala na wyraźne oddzielenie analizy strukturalnej od fizycznego wykonania.
 
-1. **Czytnik strumienia (Stream Reader):** Odpowiada za dostarczanie lekserowi znaków UTF-8 wraz z ich pełną lokalizacją. Czytnik śledzi jednocześnie trzy parametry: indeks bezwzględny (offset od początku strumienia) oraz współrzędne czytelne dla człowieka (numer wiersza i kolumny). Implementuje mechanizm "lookahead", niezbędny do rozpoznawania operatorów złożonych.
-2. **Analizator leksykalny (Lexer):** Realizuje proces leniwej tokenizacji, wykorzystuje zasadę Maximal Munch. Produkuje obiekty klasy Token, które przechowują typ, wartość oraz precyzyjną lokalizację (linia/kolumna).
-3. **Analizator składniowy (Parser):** Przetwarza strumień tokenów zgodnie z gramatyką EBNF i bezpośrednio buduje docelowe drzewo dokumentu. Stosuje mechanizm akumulacji błędów, pozwalający na kontynuowanie analizy po napotkaniu niekrytycznej usterki składniowej. Na tym etapie realizowana jest również weryfikacja unikalności na poziomie globalnym (blokowanie redefinicji funkcji i typów wyliczeniowych).
-4. **Analizator semantyczny:** Moduł weryfikujący "sens" programu przed jego uruchomieniem. Realizuje lokalną inferencję typów (oraz niejawnie nadaje typ `Error` zmiennym w blokach `catch`), sprawdza ich zgodność w wyrażeniach, weryfikuje poprawność zasięgów i obowiązkową inicjalizację zmiennych przed użyciem. Waliduje również reguły L-Value (np. blokada przypisań do wyników funkcji lub właściwości tylko do odczytu, takich jak `.size`) oraz chroni wbudowane identyfikatory (funkcje takie jak `print` czy globalne literały błędów, np. `IOError`) przed przypadkowym nadpisaniem. Weryfikuje poprawność typów definiowanych przez użytkownika (sprawdza, czy identyfikator podany jako typ zmiennej faktycznie istnieje w tablicy symboli jako typ wyliczeniowy) oraz dba o wewnętrzną spójność tych typów (blokuje duplikowanie kluczy i przypisywanych wartości liczbowych wewnątrz poszczególnych enumów). Nadzoruje również poprawność niejawnego kontekstu metod strumieniowych, gwarantując m.in., że specjalny identyfikator referencyjny `$` występuje wyłącznie wewnątrz argumentów funkcji takich jak `.where()` czy `.each()`. Moduł ten realizuje również mechanizm Smart Castingu, pozwalając na bezpieczny dostęp do specyficznych właściwości obiektu, jeśli został on wcześniej sprawdzony za pomocą operatora `is` w instrukcji warunkowej. Weryfikuje również architekturę bloków `try/catch`: upewnia się, że ogólny blok `catch` (bez filtrowania błędu) zawsze znajduje się na samym końcu łańcucha (zapobiegając powstawaniu martwego kodu), oraz wymusza użycie identycznej nazwy dla zmiennej przechwytującej we wszystkich blokach danego łańcucha.
-5. **Interpreter:** Odpowiada za fizyczne wykonanie skryptu. Przechodzi po węzłach wygenerowanego drzewa dokumentu, wykorzystując wzorzec projektowy Visitor. Wykonywanie rozpoczyna od węzła funkcji wskazanej przez użytkownika jako punkt wejścia. W trakcie ewaluacji wyrażeń strumieniowych na zbiorach `Fileset` (opartych pod spodem o strukturę Tree Set), Visitor dynamicznie zarządza niejawnym zasięgiem - na ułamek sekundy, w trakcie trwania iteracji, wstrzykuje właściwości analizowanego pliku oraz symbol `$` do lokalnej tablicy symboli, a następnie je usuwa. Interpreter realizuje ostateczną logikę operacji i bezpośrednio odpytuje system operacyjny.
+1. **Czytnik strumienia (Stream Reader):** Odpowiada za dostarczanie lekserowi znaków UTF-8 wraz z ich pełną lokalizacją. Czytnik śledzi jednocześnie trzy parametry: indeks bezwzględny (offset od początku strumienia) oraz współrzędne czytelne dla człowieka (numer wiersza i kolumny). Implementuje metodę `peek()`, która jest niezbędna do rozpoznawania operatorów złożonych.
+2. **Analizator leksykalny (Lexer):** Realizuje proces leniwej tokenizacji, w trakcie którego tokeny są dopasowywane do możliwie najdłuższego ciągu znaków. Produkowane przez niego obiekty klasy Token przechowują typ, wartość oraz precyzyjną lokalizację (linia/kolumna). Po napotkaniu pierwszego błędu (np. nierozpoznanego znaku lub niezamkniętego cudzysłowu) Lexer natychmiastowo przerywa pracę i zgłasza błąd leksykalny.
+3. **Analizator składniowy (Parser):** Przetwarza strumień tokenów zgodnie z gramatyką EBNF i buduje drzewo obiektów, przerywa analizę przy pierwszej napotkanej usterce oraz zgłasza błąd składniowy. Na tym etapie realizowana jest również weryfikacja unikalności funkcji, a także unikalności typów wyliczeniowych oraz ich pól wewnętrznych.
+4. **Interpreter:** Odpowiada za jednoczesną walidację logiki i fizyczne wykonanie skryptu. Przechodzi po węzłach wygenerowanego drzewa obiektów, wykorzystując wzorzec projektowy Visitor. W każdym odwiedzanym węźle interpreter weryfikuje na bieżąco reguły semantyczne:
+   * Realizuje lokalną inferencję typów (oraz niejawnie nadaje typ `Error` zmiennym w blokach `catch`) i sprawdza ich zgodność w wyrażeniach.
+   * Weryfikuje obowiązkową inicjalizację zmiennych, poprawność zasięgów oraz waliduje reguły L-Value (blokada przypisań do wyników funkcji lub właściwości tylko do odczytu, np. `.size`).
+   * Chroni wbudowane identyfikatory (funkcje `print`, `input`, literały błędów np. `IOError`) przed nadpisaniem.
+   * Waliduje strukturę łańcuchów `try/catch` (wymusza identyczną nazwę zmiennej przechwytującej i upewnia się, że ogólny fallback znajduje się na końcu łańcucha, zapobiegając powstawaniu martwego kodu).
+   * Podczas ewaluacji wyrażeń strumieniowych na zbiorach `Fileset`, Visitor dynamicznie zarządza niejawnym zasięgiem. Na czas trwania iteracji wstrzykuje do lokalnej tablicy symboli właściwości analizowanego pliku oraz referencję `$`, nadzorując, by symbol ten nie był używany nigdzie indziej.
 
 ---
 
 ### 11. Struktury danych i formy pośrednie
 
-W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następujące struktury danych:
+W całym potoku przetwarzania skryptu wykorzystywane są następujące struktury danych i formy pośrednie:
 
-1. **Drzewo Dokumentu:** Kluczowa struktura danych reprezentująca hierarchiczną strukturę skryptu. Parser zamienia liniowy strumień tokenów bezpośrednio na to drzewo, w którym każdy węzeł odpowiada konkretnemu elementowi składniowemu - np. instrukcji sterującej (pętla, warunek), definicji funkcji czy złożonemu wyrażeniu logiczno-arytmetycznemu.
-2. **Tablica Symboli:** Struktura oparta na stosie słowników (Hash Maps). Przechowuje informacje o zadeklarowanych zmiennych, typach wyliczeniowych i funkcjach w danym zasięgu. Pozwala na szybkie wyszukiwanie wartości oraz prawidłowe rozwiązywanie zasięgów. Wykorzystywana również do tymczasowego wstrzykiwania niejawnego kontekstu podczas operacji strumieniowych.
-3. **Token:** Podstawowa struktura leksykalna. Przechowuje typ jednostki (np. `KEYWORD`), jej wartość tekstową oraz trzy parametry lokalizacji (offset, linia, kolumna), co umożliwia precyzyjne wskazywanie miejsca błędu.
-4. **Zbiory Fileset:** Wewnętrznie implementowane jako zbiory uporządkowane (oparte na drzewach poszukiwań binarnych), w których kluczem sortującym jest absolutna ścieżka pliku (`.path`). Gwarantuje to unikalność plików w kolekcji, wysoką wydajność operacji mnogościowych (suma, różnica) oraz zawsze deterministyczny, alfabetyczny porządek iteracji.
-5. **Obiekty File i Directory:** Wewnętrznie implementowane jako lekkie, niemutowalne struktury danych (snapshoty). Przechowują wyłącznie zwalidowaną ścieżkę absolutną oraz zbuforowane metadane z momentu utworzenia (np. rozmiar w bajtach). Obiekty te celowo nie utrzymują aktywnych deskryptorów w systemie operacyjnym, co całkowicie eliminuje problem wycieków zasobów.
+1. **Token:** Podstawowa struktura leksykalna. Przechowuje typ jednostki (np. `KEYWORD`), jej wartość oraz trzy parametry lokalizacji (offset, linia, kolumna), co umożliwia precyzyjne wskazywanie miejsca błędu.
+2. **Drzewo Obiektów:** Kluczowa struktura danych reprezentująca hierarchiczną strukturę skryptu. Parser zamienia strumień tokenów bezpośrednio na to drzewo, w którym każdy węzeł odpowiada konkretnemu elementowi składniowemu - np. instrukcji sterującej, definicji funkcji czy złożonemu wyrażeniu logiczno-arytmetycznemu.
+3. **Tablica Symboli:** Struktura oparta na stosie słowników. Przechowuje informacje o zadeklarowanych zmiennych, typach wyliczeniowych i funkcjach w danym zasięgu. Pozwala na szybkie wyszukiwanie wartości oraz prawidłowe rozwiązywanie zasięgów. Wykorzystywana również do tymczasowego wstrzykiwania niejawnego kontekstu podczas operacji strumieniowych.
+4. **Zbiory Fileset:** Wewnętrznie implementowane jako zbiory uporządkowane (oparte na drzewach poszukiwań binarnych), w których kluczem sortującym domyślnie jest absolutna ścieżka pliku (`.path`). Gwarantuje to unikalność plików w kolekcji, wysoką wydajność operacji oraz zawsze deterministyczny porządek iteracji.
+5. **Obiekty File i Directory:** Wewnętrznie implementowane jako lekkie, niemutowalne struktury danych. Przechowują wyłącznie zwalidowaną ścieżkę absolutną oraz metadane z momentu utworzenia (np. rozmiar w bajtach). Obiekty te celowo nie utrzymują aktywnych deskryptorów w systemie operacyjnym, co całkowicie eliminuje problem wycieków zasobów.
 6. **Obiekty Error i Wartości Wyliczeniowe:** Wewnętrznie implementowane jako lekkie, niemutowalne struktury. Wartości wyliczeniowe przechowują bezpośrednie mapowanie na indeksy liczbowe (`int`), co pozwala na błyskawiczne operacje logiczne i rzutowanie. Obiekt `Error` agreguje w sobie kod błędu (referencję do wartości wyliczeniowej), tekstowy komunikat oraz informację o źródle awarii, stanowiąc zunifikowany nośnik informacji w blokach `try/catch`.
 
 ---
@@ -892,14 +896,13 @@ W procesie przetwarzania i wykonywania kodu, interpreter wykorzystuje następuj�
 
 1. **Testy jednostkowe:** 
    * Testowanie Lexera pod kątem poprawnego dzielenia trudnych ciągów znaków na tokeny oraz prawidłowej identyfikacji symbolu `$`.
-   * Testowanie poprawnego budowania drzewa dokumentu przez Parser w oparciu o reguły EBNF oraz wyłapywania błędów redefinicji na poziomie globalnym (powtarzające się nazwy funkcji i typów wyliczeniowych).
-   * Weryfikacja analizatora semantycznego: działanie lokalnej inferencji typów, rozwiązywanie zasięgów zmiennych, weryfikacja wewnętrznej poprawności typów wyliczeniowych (unikalność kluczy i wartości), walidacja reguł L-value, ochrona wbudowanych identyfikatorów (wbudowanych funkcji i systemowych kodów błędów) przed nadpisaniem, weryfikacja architektury bloków `try/catch` (kolejność bloków i spójność nazw zmiennych przechwytujących), oraz testowanie mechanizmu Smart Castingu (poprawne zawężanie typów wewnątrz instrukcji warunkowych z użyciem operatora `is`).
+   * Testowanie poprawnego budowania drzewa obiektów przez Parser w oparciu o reguły EBNF oraz wyłapywania błędów na poziomie globalnym (powtarzające się nazwy funkcji i typów wyliczeniowych oraz powtarzające się ich klucze i wartości).
+   * Weryfikacja reguł semantycznych wykonywanych przez Interpreter: działanie lokalnej inferencji typów, rozwiązywanie zasięgów zmiennych, walidacja reguł L-value, ochrona wbudowanych identyfikatorów (wbudowanych funkcji i systemowych kodów błędów) przed nadpisaniem, oraz weryfikacja architektury bloków `try/catch` (kolejność bloków i spójność nazw zmiennych przechwytujących).
    * Testowanie mechanizmu niejawnego kontekstu: weryfikacja poprawnego wstrzykiwania i usuwania zmiennych właściwości oraz symbolu referencyjnego `$` podczas ewaluacji wyrażeń strumieniowych (np. `.where()`).
    * Izolowane testy operacji na zbiorach uporządkowanych `Fileset` oraz testy walidacji konfliktów dyskowych w konstruktorach `File` i `Directory`.
 2. **Testy negatywne:** 
-   * Przygotowanie bazy błędnych skryptów (niepoprawne typy, zduplikowane klucze/wartości w typach wyliczeniowych, brak klamer, wywołania nieistniejących funkcji, sortowanie po typie `bool`, błędna kolejność bloków `catch` powodująca martwy kod) w celu weryfikacji komunikatów o błędach i mechanizmu akumulacji błędów.
+   * Przygotowanie bazy błędnych skryptów (niepoprawne typy, zduplikowane klucze/wartości w typach wyliczeniowych, brak klamer, wywołania nieistniejących funkcji, sortowanie po typie `bool`, błędna kolejność bloków `catch` powodująca martwy kod) w celu weryfikacji adekwatności komunikatów o błędach.
    * Weryfikacja walidacji parametrów wejściowych - symulacja wywoływania skryptu z konsoli z błędną liczbą argumentów lub niewłaściwymi typami (np. próba rzutowania tekstu na `int`).
 3. **Testy integracyjne:** 
-   * Porównywanie stanu fizycznego katalogów i plików przed i po uruchomieniu skryptu (weryfikacja działania metod operacyjnych terminalnych, takich jak `.delete()` czy `.copy_to()`).
+   * Porównywanie stanu fizycznego katalogów i plików przed i po uruchomieniu skryptu (weryfikacja działania metod operacyjnych, takich jak `.delete()` czy `.copy_to()`).
    * Weryfikacja obsługi błędów czasu wykonania: celowa symulacja trudnych warunków (braku uprawnień, braku miejsca na dysku, modyfikacji plików przez proces zewnętrzny) w celu sprawdzenia, czy interpreter bezwarunkowo przerywa działanie, lub czy blok `try/catch` poprawnie przechwytuje obiekt `Error` z odpowiednim kodem wyliczeniowym (np. `IOError`) oraz czy sterowanie trafia do właściwego, przefiltrowanego bloku `catch`.
-   
