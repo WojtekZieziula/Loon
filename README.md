@@ -143,6 +143,7 @@ Język operuje na 9 podstawowych typach danych:
     * **Typy złożone i wyliczeniowe:** Atrybuty obiektów `File`, `Directory` oraz `Error` są właściwościami wyłącznie do odczytu. Wartości wyliczeniowe po zainicjowaniu nie mogą być modyfikowane. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz wywoływanie metod filtrujących) co do zasady generują i zwracają **zupełnie nowy obiekt zbioru**, pozostawiając oryginalną kolekcję nienaruszoną w pamięci. **Wyjątkiem** jest sytuacja, w której operacja nie zmienia stanu faktycznego kolekcji (np. próba dodania pliku, który już znajduje się w zbiorze, lub odjęcia pliku, którego w nim nie ma). W ramach optymalizacji pamięciowej, interpreter zwraca wtedy referencję do oryginalnego, niemutowalnego obiektu `Fileset`.
 
 #### 2.3. Zasięg widoczności i przykrywanie zmiennych
+
 * Język nie posiada globalnego zasięgu dla zmiennych.
 * Czas życia i widoczność zmiennej są ograniczone do bloku kodu, w którym została zadeklarowana. Blok kodu wyznaczają nawiasy klamrowe `{ }`. Zmienna zadeklarowana w danym bloku jest widoczna we wszystkich jego blokach wewnętrznych. 
     * *Przykład:*
@@ -165,6 +166,7 @@ Język operuje na 9 podstawowych typach danych:
         ```
 
 #### 2.4. Komentarze
+
 Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. Analizator leksykalny wczytuje wszystkie znaki znajdujące się po symbolu `#` aż do napotkania znaku nowej linii i przekształca je w token. Następnie analizator składniowy celowo ignoruje te tokeny podczas budowy drzewa obiektów, dzięki czemu nie mają one żadnego wpływu na ewaluację i wykonanie skryptu.
 
 #### 2.5. Identyfikatory i zasady nazewnictwa
@@ -202,12 +204,12 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych. |
 | `int` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `float` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja lewego operandu (`int`) do `float` przed porównaniem. |
 | `float` | `<`, `>`, `<=`, `>=`, `==`, `!=` | `int` | `bool` | Porównanie wartości zmiennoprzecinkowych, niejawna promocja prawego operandu (`int`) do `float` przed porównaniem. |
-| `dowolny typ` | `is` | `Typ` (nazwa) | `bool` | Sprawdzenie typu. Zwraca `true`, jeśli lewy operand jest instancją typu podanego po prawej stronie (np. `file is File`). Operator ten uruchamia w analizatorze semantycznym mechanizm "Smart Castingu" wewnątrz instrukcji warunkowych. |
+| `dowolny typ` | `is` | `Typ` (nazwa) | `bool` | Sprawdzenie typu w czasie wykonania. Zwraca `true`, jeśli lewy operand jest instancją typu podanego po prawej stronie (np. `element is File`). |
 | `dowolny typ` | `and`, `or` | `dowolny typ` | `bool` | Koniunkcja (AND) i alternatywa (OR) logiczna. Interpreter niejawnie rzutuje operandy na typ `bool` przed dokonaniem ewaluacji. |
 | `string` | `+` | `string` | `string` | Konkatenacja dwóch ciągów znaków. |
 | `string` | `==`, `!=` | `string` | `bool` | Sprawdzenie identyczności dwóch ciągów znaków. |
 | `Typ wyliczeniowy` | `==`, `!=` | `Typ wyliczeniowy` | `bool` | Sprawdzenie tożsamości. Wymaga, aby oba operandy należały do **tego samego** typu wyliczeniowego (np. oba to `Status`). Zwraca `true` dla `==`, jeśli reprezentują ten sam literał. Próba porównania wartości z dwóch różnych typów wyliczeniowych (np. `Status.OK == OtherStatus.OK`) generuje błąd semantyczny. |
-| `Error` | `==`, `!=` | `Typ wyliczeniowy` | `bool` | Operacja ta została wprowadzona w celu uproszczenia porównywania typów błędów w bloku `catch`. Przykładowo zamiast `error.code == ValueError` wystarczy zapis `error == ValueError` - interpreter niejawnie sprowadza obiekt error do jego właściwości `code` i zachodzi standardowe porównanie typów wyliczeniowych opisane powyżej. Zwraca `true` dla `==`, jeśli kody są identyczne. Wymaga, aby prawy operand należał do zbioru wbudowanych literałów błędów (np. `IOError`, `PermissionError`). Próba przyrównania obiektu `Error` do typu wyliczeniowego zdefiniowanego przez użytkownika zostanie potraktowana jako błąd semantyczny. |
+| `Error` | `==`, `!=` | `Wbudowany literał błędu` | `bool` | Operacja wprowadzona w celu uproszczenia sprawdzania typów błędów w bloku `catch`. Zamiast pisać `error.code == ValueError`, wystarczy zapis `error == ValueError`. Interpreter niejawnie sprawdza właściwość `.code` obiektu błędu. Zwraca `true` dla `==`, jeśli kody są identyczne. Próba przyrównania obiektu `Error` do jakiegokolwiek innego typu, w tym do typu wyliczeniowego zdefiniowanego przez programistę, zostanie zablokowana przez interpreter i wygeneruje błąd semantyczny. |
 | `File` | `==`, `!=` | `File` | `bool` | Sprawdzenie tożsamości dwóch plików. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
 | `Directory` | `==`, `!=` | `Directory` | `bool` | Sprawdzenie tożsamości dwóch katalogów. Zwraca `true` dla `==` wyłącznie wtedy, gdy ich pełne ścieżki (`.path`) są identyczne. |
 | `Fileset` | `==`, `!=` | `Fileset` | `bool` | Sprawdzenie identyczności dwóch zbiorów. Zwraca `true` dla `==` jeśli oba zbiory zawierają dokładnie te same obiekty, niezależnie od ich kolejności. |
@@ -217,12 +219,13 @@ Niezależnie od użytych typów liczbowych, próba dzielenia przez zero (`0` lub
 | `File` lub `Directory` | `+` | `Fileset` | `Fileset` | Dodaje pojedynczy obiekt do zbioru (przemienność operatora `+`). Działa analogicznie jak `Fileset + File` (zwraca nowy zbiór lub referencję do prawego zbioru). |
 | `Fileset` | `-` | `File` lub `Directory` | `Fileset` | Usuwa wskazany obiekt ze zbioru. Zwraca **nowy** obiekt `Fileset`. Jeśli obiektu nie było w zbiorze, operacja jest bezkosztowa i zwraca referencję do **oryginalnego** zbioru. |
 
-**Uwaga:** Operatory takie jak `+=`, `-=`, `*=` oraz `/=` podlegają dokładnie tym samym regułom zgodności typów, co ich podstawowe odpowiedniki (`+`, `-`, `*`, `/`) przedstawione w powyższej tabeli. Wszelkie próby użycia przypisania złożonego dla niezgodnych typów (np. `plik += 5`) zostaną odrzucone przez analizator semantyczny.
+**Uwaga:** Operatory takie jak `+=`, `-=`, `*=` oraz `/=` podlegają dokładnie tym samym regułom zgodności typów, co ich podstawowe odpowiedniki (`+`, `-`, `*`, `/`) przedstawione w powyższej tabeli. Wszelkie próby użycia przypisania złożonego dla niezgodnych typów (np. `plik += 5`) zostaną zablokowane na etapie wykonania przez interpreter i wygenerują błąd semantyczny.
 
 #### 3.2. Operatory jednoargumentowe
+
 * `!` (Negacja logiczna): Dostępna dla typów wspierających ewaluację logiczną (`bool`, `int`, `float`, `string`, `Fileset`, `File` oraz `Directory`). Interpreter najpierw niejawnie rzutuje argument na typ `bool`, a następnie odwraca jego stan. 
-  * *Przykłady:* `!""` zwróci `true`, pusty zbiór `!Fileset("/empty_dir")` zwróci `true`, a nieistniejący plik `!moj_plik` zwróci `true`.
-  * Próba użycia negacji na typach, które nie mają logicznej reprezentacji (Typy wyliczeniowe oraz `Error`), zostanie natychmiast zablokowana przez analizator semantyczny.
+  * *Przykłady:* `!""` zwróci `true`, pusty zbiór `!Fileset("/empty_dir")` zwróci `true`, a nieistniejący plik `!my_file` zwróci `true`.
+  * Próba użycia negacji na typach, które nie mają logicznej reprezentacji (Typy wyliczeniowe oraz `Error`), zostanie natychmiast zablokowana na etapie wykonania przez interpreter i wygeneruje błąd semantyczny.
   
 #### 3.3. Hierarchia i priorytety operatorów
 
@@ -232,7 +235,7 @@ Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest �
 | :---: | :--- | :--- | :--- |
 | **1** | `( )`, `.` | Nawiasy grupujące, wywołanie funkcji/metody, dostęp do właściwości obiektu | Lewostronna |
 | **2** | `as` | Operator rzutowania typu | Lewostronna |
-| **3** | `-`, `!` | Operatory jednoargumentowe | Prawostronna |
+| **3** | `-`, `!` | Operatory jednoargumentowe | Niełączne |
 | **4** | `*`, `/` | Mnożenie i dzielenie | Lewostronna |
 | **5** | `+`, `-` | Dodawanie, odejmowanie, konkatenacja stringów, operacje na zbiorach | Lewostronna |
 | **6** | `<`, `<=`, `>`, `>=`, `is` | Operatory relacyjne i sprawdzanie typu | Niełączne |
@@ -244,28 +247,26 @@ Kolejność wykonywania operacji w przypadku braku nawiasów grupujących jest �
 *Przykłady:*
 * **Łączność lewostronna:** Operacje są grupowane od lewej do prawej. 
   Dla wyrażenia `10 - 4 - 2`, interpreter zewaluuje je jako `(10 - 4) - 2`, co da wynik `4`. 
-  
-* **Łączność prawostronna:** Operacje są grupowane od prawej do lewej. 
-  Dotyczy operatorów jednoargumentowych: `!!true` zostanie zewaluowane od prawej strony jako `!(!true)`, co ostatecznie zwróci `true`.
 
-* **Brak łączności (Niełączne):** Oznacza, że danego operatora nie można użyć kaskadowo w tym samym wyrażeniu bez jawnego użycia nawiasów lub operatorów logicznych.
-  * *Błędy:* `a < b < c` oraz wielokrotne przypisanie `a = b = 5;`
-  * *Prawidłowe użycie:* `a < b and b < c` oraz wyodrębnienie przypisań `b = 5; a = b;`
+* **Brak łączności (Niełączne):** Oznacza, że danego operatora nie można użyć kaskadowo w tym samym wyrażeniu bez oddzielenia go innymi operatorami lub bez jawnego użycia nawiasów. Próba kaskadowego zapisu zostanie odrzucona przez Parser i wygeneruje **błąd składniowy**.
+  * *Błędy kaskadowania (błąd składniowy):* `a < b < c`, podwójna negacja `!!true` oraz wielokrotne przypisanie `a = b = 5;`
+  * *Prawidłowe użycie:* `a < b and b < c`, oraz wyodrębnienie przypisań `b = 5; a = b;`
+  * *Użycie nawiasów:* Zapis z nawiasami, np. `!(!true)` lub `(a < b) < c`, "resetuje" reguły parsera i pomyślnie przejdzie etap budowy drzewa obiektów. Należy jednak pamiętać o restrykcyjnym systemie typów - o ile `!(!true)` ostatecznie wykona się poprawnie, o tyle wyrażenie `(a < b) < c` wygeneruje w czasie działania błąd semantyczny (wynik w nawiasie ewaluuje do typu `bool`, a język nie pozwala na użycie operatora `<` dla wartości logicznych).
 
 * **Przypisanie złożone:** Operatory takie jak `+=` czy `-=` stanowią skrócony zapis operacji na tej samej zmiennej (np. instrukcja `x += 5` jest wewnętrznie rozwijana przez interpreter do postaci `x = x + 5`).
 
 #### 3.4. Rzutowanie jawne
+
 Język udostępnia operator `as` dokonujący jawnej konwersji typów (`expression as type`).
 
 * `as string` - konwertuje `int`, `float`, `bool` oraz wartości wyliczeniowe na reprezentację tekstową (`string`). 
     * W przypadku typu wyliczeniowego zwracana jest dokładna nazwa literału (np. `"CRITICAL"`).
-    * Jeśli konwersja ze `string` na typ liczbowy się nie powiedzie (np. podano nieliczbowy ciąg znaków), interpreter natychmiast przerwie działanie i zgłosi błąd czasu wykonania (`ValueError`).
 * `as int` - konwertuje:
     * `float` na `int` (odcięcie części ułamkowej, bez zaokrąglania).
-    * `string` na `int` (jeśli ciąg znaków zawiera poprawną liczbę całkowitą).
-    * wartości wyliczeniowe na ich wewnętrzną reprezentację liczbową (np. `IOError as int` zwróci `3`, a pierwszy element zdefiniowanego przez użytkownika typu wyliczeniowego zwróci `0`).
+    * `string` na `int` (jeśli ciąg znaków zawiera poprawną liczbę całkowitą, np. "312". Jeśli podano nieliczbowy ciąg znaków, interpreter przerwie działanie i zgłosi błąd czasu wykonania `ValueError`).
+    * wartości wyliczeniowe na ich wewnętrzną reprezentację liczbową (np. `IOError as int` zwróci `3`).
 * `as float` - konwertuje:
-    * `string` na `float` (jeśli ciąg znaków reprezentuje poprawną liczbę, np. `"3.14"`. W przeciwnym razie interpreter zgłasza błąd `ValueError`).
+    * `string` na `float` (jeśli ciąg znaków reprezentuje poprawną liczbę, np. `"3.14"`. W przeciwnym razie interpreter zgłasza błąd czasu wykonania `ValueError`).
     * `int` na `float` (dodaje część ułamkową `.0`).
 * `as bool` - konwertuje:
     * `int` oraz `float` na `bool` (wartości `0` i `0.0` ewaluują do `false`, każda inna wartość do `true`).
@@ -273,16 +274,19 @@ Język udostępnia operator `as` dokonujący jawnej konwersji typów (`expressio
     * `Fileset` na `bool` (pusty zbiór, czyli `.count == 0`, to `false`, minimum jeden element to `true`).
     * `File` oraz `Directory` na `bool` (zwraca `true` wyłącznie wtedy, gdy fizyczny plik/katalog istnieje na dysku).
 
+**Uwaga:** Próba rzutowania typów w sposób nieopisany powyżej (np. próba wykonania `File as int`, `Fileset as string` czy rzutowanie obiektu `Error`) jest nieobsługiwana. Zostanie to zablokowane na etapie wykonania przez interpreter i wygeneruje **błąd semantyczny**.
+
 ---
 
 ### 4. Funkcje
 
-Język pozwala na definiowanie własnych podprogramów w postaci funkcji. Ze względu na silne i statyczne typowanie, każda funkcja musi jawnie określać typy przyjmowanych argumentów oraz typ zwracanej wartości (jeśli funkcja nie zwraca wartości, deklaracja typu zwrotnego jest pomijana).
-Wszystkie funkcje muszą być deklarowane na globalnym poziomie skryptu. Język nie wspiera funkcji zagnieżdżonych (definiowania funkcji wewnątrz innej funkcji). Próba takiej deklaracji zostanie natychmiast odrzucona przez Parser jako błąd składniowy.
+Język pozwala na definiowanie własnych podprogramów w postaci funkcji. Każda funkcja musi jawnie określać typy przyjmowanych argumentów oraz ewentualny typ zwracanej wartości (jeśli funkcja nie zwraca wartości, deklaracja typu zwrotnego jest pomijana).
+Wszystkie funkcje muszą być deklarowane na globalnym poziomie skryptu. Język nie wspiera funkcji zagnieżdżonych (definiowania funkcji wewnątrz innej funkcji). Próba takiej deklaracji zostanie natychmiast odrzucona przez Parser jako **błąd składniowy**.
 
 #### 4.1. Deklaracja i wywoływanie
+
 Definicja funkcji rozpoczyna się bezpośrednio od unikalnej nazwy, po której następuje lista parametrów w nawiasach okrągłych. Jeśli funkcja zwraca wartość, typ zwracany podawany jest za nawiasami. Ciało funkcji znajduje się w nawiasach klamrowych. 
-Funkcja deklarująca zwracany typ musi zakończyć się instrukcją `return` zwracającą wartość zgodną z deklaracją.
+Funkcja deklarująca zwracany typ musi w trakcie swojego działania wykonać instrukcję `return` zwracającą wartość ściśle zgodną z deklaracją. Próba zwrócenia wartości o niezgodnym typie lub zakończenie działania takowej funkcji bez wywołania `return` zostanie wychwycona przez interpreter i wygeneruje **błąd semantyczny**.
 
 * *Przykład:*
     ```
@@ -295,7 +299,7 @@ Funkcja deklarująca zwracany typ musi zakończyć się instrukcją `return` zwr
     calculations = sum(5, 10);
     ```
 
-W przypadku, gdy funkcja nie zwraca żadnej wartości (odpowiednik typu `void` z innych języków programowania), programista pomija deklarację typu przed nawiasem klamrowym. Instrukcja zwrotu na końcu takiego bloku nie jest wymagana. Można jednak w dowolnym miejscu użyć pustej instrukcji `return;`, aby natychmiastowo przerwać wykonywanie funkcji.
+W przypadku, gdy funkcja nie zwraca żadnej wartości (odpowiednik typu `void` z innych języków programowania), programista pomija deklarację typu przed nawiasem klamrowym. Instrukcja zwrotu na końcu takiego bloku nie jest wymagana. Można jednak w dowolnym miejscu użyć pustej instrukcji `return;`, aby natychmiastowo przerwać wykonywanie funkcji (próba zwrócenia jakiejkolwiek wartości w takim wypadku wygeneruje **błąd semantyczny**).
 
 * *Przykład:*
     ```
@@ -312,22 +316,24 @@ W przypadku, gdy funkcja nie zwraca żadnej wartości (odpowiednik typu `void` z
     ```
 
 #### 4.2. Przekazywanie argumentów
-Ze względu na optymalizację pamięci oraz bezpieczeństwo danych, język różnicuje sposób przekazywania argumentów do funkcji w zależności od ich typu:
 
-* **Przekazywanie przez wartość:** Typy proste (`int`, `float`, `bool`, `string`) oraz wartości wyliczeniowe są zawsze kopiowane.
+Podczas każdego wywołania podprogramu, interpreter ściśle weryfikuje zgodność przekazanych argumentów z sygnaturą funkcji. Próba przekazania niewłaściwej liczby argumentów (np. mniej niż wynosi liczba parametrów wymaganych, lub więcej niż wynosi łączna liczba parametrów) albo argumentów o niezgodnych typach, natychmiastowo przerwie działanie programu i wygeneruje **błąd semantyczny**. 
 
-* **Przekazywanie przez referencję:** Złożone obiekty typu `Fileset`, `File`, `Directory` oraz `Error` są przekazywane przez referencję. Ponieważ wszystkie typy w języku są niemutowalne, mechanizm ten stosowany jest wyłącznie w celach optymalizacyjnych - zapobiega to kosztownemu i zbędnemu kopiowaniu dużych struktur w pamięci operacyjnej podczas wywoływania podprogramów. Operacja "modyfikująca" argument typu `Fileset` wewnątrz funkcji (np. dodanie pliku) wygeneruje w pamięci zupełnie nowy obiekt, a co za tym idzie, **nie wpłynie** na stan oryginalnego zbioru w zasięgu wywołującym.
+Wszystkie typy danych w języku Loon (zarówno proste, jak i złożone) są całkowicie niemutowalne. Dzięki temu interpreter optymalizuje zarządzanie pamięcią, przekazując wszystkie argumenty do funkcji **przez referencję**. Takie podejście zapobiega kosztownemu i zbędnemu kopiowaniu dużych struktur (np. zbiorów `Fileset`) przy jednoczesnej gwarancji braku efektów ubocznych. Każda operacja "modyfikująca" argument (np. dodanie pliku do zbioru) tworzy w pamięci zupełnie nowy obiekt, pozostawiając oryginalne dane w nienaruszonym stanie.
 
 #### 4.3. Rekurencja
+
 Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli lub przepełnieniem stosu wywołań, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). 
 Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania skryptu i zgłoszeniem błędu czasu wykonania (`LimitExceeded`).
 
 #### 4.4. Przeciążanie i parametry domyślne
-Język **nie** wspiera przeciążania funkcji. W danym skrypcie nazwa funkcji musi być unikalna. Parser potraktuje próbę stworzenia dwóch funkcji o tej samej nazwie jako błąd składniowy.
+
+Język **nie** wspiera przeciążania funkcji. W danym skrypcie nazwa funkcji musi być unikalna. Parser potraktuje próbę stworzenia dwóch funkcji o tej samej nazwie jako **błąd składniowy**.
 
 Aby zapewnić elastyczność, język obsługuje **parametry opcjonalne z wartościami domyślnymi**.
 * Parametry opcjonalne muszą znajdować się na samym końcu listy argumentów w definicji funkcji.
 * Jeśli podczas wywołania funkcji programista pominie argumenty opcjonalne (podając ich mniej, niż wynosi pełna sygnatura funkcji), interpreter automatycznie podstawi ich domyślne wartości. Argumenty dopasowywane są wyłącznie pozycyjnie (od lewej do prawej).
+
 *Przykład:*
     ```
     scan_configs(string path, bool include_hidden = false, int max_depth = 1) Fileset {
@@ -338,6 +344,7 @@ Aby zapewnić elastyczność, język obsługuje **parametry opcjonalne z wartoś
     f1 = scan_configs("/etc/app");                           # include_hidden = false, max_depth = 1
     f2 = scan_configs("/home/user", true);                   # include_hidden = true,  max_depth = 1
     f3 = scan_configs("/var/log", true, 5);                  # include_hidden = true, max_depth = 5
+    f4 = scan_configs("/home/user", 3);                      # Błąd semantyczny - niezgodność typów (oczekiwano bool)
     ```
     
 ---
