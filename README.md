@@ -351,7 +351,7 @@ Aby zapewnić elastyczność, język obsługuje **parametry opcjonalne z wartoś
 
 ### 5. Biblioteka standardowa i operacje systemowe
 
-Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w interpreterze. Interakcja z systemem plików opiera się na tworzeniu obiektów i wywoływaniu na nich metod. Próba wywołania metod dyskowych z niepoprawną ścieżką lub brakiem uprawnień systemu operacyjnego skutkuje natychmiastowym przerwaniem działania i wygenerowaniem obiektu błędu czasu wykonania (np. z kodem `IOError` lub `PermissionError`).
+Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w interpreterze. Interakcja z systemem plików opiera się na tworzeniu obiektów i wywoływaniu na nich metod. Próba wywołania metod dyskowych z niepoprawną ścieżką lub brakiem uprawnień systemu operacyjnego skutkuje przerwaniem bieżącej operacji i wygenerowaniem obiektu błędu czasu wykonania (np. z kodem `IOError` lub `PermissionError`). Błąd ten może zostać bezpiecznie przechwycony przez programistę w bloku `catch`, a w przypadku braku obsługi doprowadzi do natychmiastowego przerwania działania całego skryptu.
 
 #### 5.1. Operacje wejścia/wyjścia
 
@@ -369,34 +369,35 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
         * Typ `Fileset` rzutowany jest do formatu zawierającego informację o liczbie elementów oraz bezpieczny podgląd zawartości (maksymalnie 3 pierwsze elementy pobrane ze zbioru, zgodnie z jego aktualnym porządkiem sortowania). Zapobiega to zalaniu konsoli przy ogromnych kolekcjach, dając jednocześnie podgląd faktycznego stanu kolekcji.
           * *Przykłady:*
             * Zbiór domyślny (alfabetyczny): `<Fileset [15 elements]: "/app/a.log", "/app/b.log", "/app/c.log", ...>`
-            * Zbiór po użyciu `.order_descending(size)`: `<Fileset [15 elements]: "/app/huge_video.mp4", "/app/database.tar.gz", "/app/archive.zip", ...>`
+            * Zbiór po użyciu `.order_descending()`: `<Fileset [15 elements]: "/app/huge_video.mp4", "/app/database.tar.gz", "/app/archive.zip", ...>`
             * Pusty zbiór: `<Fileset [empty]>`
-        * Typ `Error` rzutowany jest do formatu zawierającego kod oraz wiadomość, np: `<Error [IOError]: Access denied>` lub `<Error [PermissionError]: Permission denied>`.
+        * Typ `Error` rzutowany jest do formatu zawierającego kod, źródło (numer linii) oraz wiadomość, np: `<Error [IOError] at Line 42: Access denied>` lub `<Error [PermissionError] at Line 12: Permission denied>`.
         * Wartości wyliczeniowe rzutowane są bezpośrednio na swoją dokładną nazwę tekstową (np. `"IOError"` lub `"CRITICAL"`).
 
 #### 5.2. Konstruktory typów złożonych
 
 * `File(string path)`
     * Zwraca obiekt `File` będący "uchwytem" dla wskazanej ścieżki. Obiekt może zostać utworzony niezależnie od tego, czy fizyczny plik aktualnie istnieje na dysku.
-    * Jeśli fizyczny byt pod wskazaną ścieżką *istnieje* w momencie wywołania konstruktora, ale jest katalogiem (a nie plikiem), interpreter natychmiast przerywa działanie i zgłasza błąd (`IOError`).
+    * Jeśli fizyczny byt pod wskazaną ścieżką *istnieje* w momencie wywołania konstruktora, ale jest katalogiem (a nie plikiem), interpreter natychmiast przerywa działanie i zgłasza błąd czasu wykonania `IOError`.
 * `Directory(string path)`
     * Zwraca obiekt `Directory` będący "uchwytem" dla wskazanej ścieżki. Podobnie jak w przypadku pliku, fizyczny katalog nie musi istnieć w momencie tworzenia obiektu.
-    * Jeśli fizyczny byt pod wskazaną ścieżką *istnieje* w momencie wywołania konstruktora, ale jest plikiem (a nie katalogiem), interpreter natychmiast przerywa działanie i zgłasza błąd (`IOError`).
+    * Jeśli fizyczny byt pod wskazaną ścieżką *istnieje* w momencie wywołania konstruktora, ale jest plikiem (a nie katalogiem), interpreter natychmiast przerywa działanie i zgłasza błąd czasu wykonania `IOError`.
 * `Fileset(string path, int max_depth = 0)`
     * Skanuje katalog pod podaną ścieżką `path` i zwraca zbiór (`Fileset`) zawierający znalezione w nim pliki (`File`) oraz podkatalogi (`Directory`).
-    * Jeśli podana ścieżka `path` nie istnieje lub wskazuje na plik zamiast na katalog, interpreter natychmiast przerywa działanie i zgłasza błąd (`IOError`).
+    * Jeśli podana ścieżka `path` nie istnieje lub wskazuje na plik zamiast na katalog, interpreter natychmiast przerywa działanie i zgłasza błąd czasu wykonania `IOError`.
     * Parametr opcjonalny `max_depth` określa maksymalną głębokość przeszukiwania:
         * `0` (domyślnie): skanuje wyłącznie bezpośrednio podaną ścieżkę (bez wchodzenia do podkatalogów).
         * `> 0`: określa ile poziomów podkatalogów funkcja ma przeszukać (np. `1` oznacza wejście tylko jeden poziom w dół).
-        * `-1`: oznacza brak limitu głębokości (pełne, rekursywne przeszukanie drzewa).
+        * `-1`: oznacza brak limitu głębokości (pełne, rekursywne przeszukanie całego drzewa katalogów).
+        * Próba przekazania wartości mniejszej niż `-1` zostanie zablokowana przez interpreter i wygeneruje błąd czasu wykonania `ValueError`.
 
 #### 5.3. Metody obiektu Fileset
 
 Metody filtrujące i sortujące zawsze zwracają nowy obiekt `Fileset`, nie modyfikując oryginalnego zbioru w pamięci.
 
-Wyrażenia przekazywane do tych metod są wykonywane iteracyjnie. W trakcie ewaluacji, właściwości obecnie przetwarzanego obiektu (np. `size`, `name`, `ext`) są automatycznie dostępne jako zmienne lokalne. Dodatkowo, język udostępnia specjalny symbol `$`, który stanowi referencję do samego, aktualnie przetwarzanego obiektu.
+Wyrażenia przekazywane do tych metod są wykonywane iteracyjnie. W trakcie ewaluacji, właściwości obecnie przetwarzanego obiektu (np. `size`, `name`, `ext`) są automatycznie wstrzykiwane do lokalnego kontekstu jako zmienne. Dodatkowo, język udostępnia specjalny symbol `$` stanowiący referencję do samego, aktualnie przetwarzanego obiektu.
 
-Jeśli w zewnętrznym bloku kodu istnieje już zmienna o nazwie pokrywającej się z właściwością elementu Fileset (np. `size`), to wewnątrz wyrażenia strumieniowego (np. `.where()`) zewnętrzna zmienna zostaje tymczasowo przykryta. Użycie identyfikatora `size` zawsze odwoła się do rozmiaru przetwarzanego pliku. Aby wewnątrz wyrażenia odnieść się do zmiennej zewnętrznej, musi ona posiadać unikalną nazwę.
+Jeśli w zewnętrznym bloku kodu istnieje już zmienna o nazwie pokrywającej się z właściwością elementu `Fileset` (np. `size`), to wewnątrz wyrażenia strumieniowego (np. `.where()`) zmienna zewnętrzna zostanie tymczasowo zasłonięta przez właściwość przetwarzanego obiektu. Użycie identyfikatora `size` odwoła się wówczas do rozmiaru pliku. Aby wewnątrz wyrażenia odnieść się do wartości zewnętrznej, musi ona posiadać unikalną nazwę.
 
 **Metody filtrujące:**
 * `.filter_dirs()` -> Zwraca zbiór zawierający wyłącznie obiekty typu `Directory`.
@@ -406,18 +407,18 @@ Jeśli w zewnętrznym bloku kodu istnieje już zmienna o nazwie pokrywającej si
   * *Przykład:* `pdfs = documents.where(ext == ".pdf");`
 
 **Metody sortujące:**
-* `.order_by(expression)` -> Zwraca zbiór uporządkowany rosnąco według wyniku ewaluacji wyrażenia. Aby zachować logiczny sens, wyrażenie to musi ewaluować do typu `int`, `float` lub `string`. Próba sortowania po typie logicznym (np. `.order_by(size > 10)`) lub typach złożonych zostanie zablokowana przez analizator semantyczny.
+* `.order_by(expression)` -> Zwraca zbiór uporządkowany rosnąco według wyniku ewaluacji wyrażenia. Wyrażenie to musi ewaluować do typu `int`, `float` lub `string`. Próba sortowania po typie logicznym (np. `.order_by(size > 10)`) lub typach złożonych zostanie zablokowana przez interpreter i wygeneruje **błąd semantyczny**.
   * *Przykład:* `ascending = movies.order_by(size);`
 * `.order_descending(expression)` -> Zwraca zbiór uporządkowany malejąco. Analogicznie obowiązują te same reguły zgodności typów wyrażenia, co w przypadku metody `order_by`.
   * *Przykład:* `descending = movies.order_descending(size);`
 
 **Metody selekcji i iteracji:**
-* `.first()` -> zwraca pojedynczy obiekt (`File` lub `Directory`), który znajduje się na pierwszej pozycji. Jeśli zbiór jest pusty, rzuca błąd `ValueError`.
+* `.first()` -> zwraca pojedynczy obiekt (`File` lub `Directory`), który znajduje się na pierwszej pozycji. Jeśli zbiór jest pusty, interpreter generuje błąd czasu wykonania `ValueError`.
   * *Przykład:* `biggest = movies.order_descending(size).first();`
-* `.last()` -> Działa analogicznie do `.first()`, ale zwraca ostatni element ze zbioru.
-* `.take(int count)` -> Zwraca nowy obiekt `Fileset` zawierający maksymalnie `count` pierwszych elementów ze zbioru. Jeśli zbiór posiada mniej elementów niż żądana liczba, zwraca wszystkie dostępne.
-  * *Przykład:* `top_10 = movies.order_descending(size).take(10);`
-* `.take_last(int count)` -> Działa analogicznie do `.take()` - zwraca nowy obiekt `Fileset` zawierający co najwyżej `count` ostatnich elementów ze zbioru.
+* `.last()` -> Działa analogicznie do `.first()`, ale zwraca ostatni element ze zbioru. Jeżeli zbiór jest pusty, interpreter generuje błąd czasu wykonania `ValueError`. 
+* `.take_first(int count)` -> Zwraca nowy obiekt `Fileset` zawierający maksymalnie `count` pierwszych elementów ze zbioru. Jeśli zbiór posiada mniej elementów niż żądana liczba, zwraca wszystkie dostępne.
+  * *Przykład:* `top_10 = movies.order_descending(size).take_first(10);`
+* `.take_last(int count)` -> Działa analogicznie do `.take_first()` - zwraca nowy obiekt `Fileset` zawierający co najwyżej `count` ostatnich elementów ze zbioru.
 * `.each(expression)` -> Wykonuje podane wyrażenie dla każdego elementu w zbiorze. Metoda ta nie zwraca wartości. 
   * *Przykłady:* 
   `scripts.filter_files().where(size < 10).each($.move_to("/archive"));`
@@ -427,11 +428,11 @@ Jeśli w zewnętrznym bloku kodu istnieje już zmienna o nazwie pokrywającej si
 * `.copy_to(string destination_path)` -> Kopiuje wszystkie obiekty ze zbioru do folderu wskazanego w `destination_path`. 
     * Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą zawartością). 
     * Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
-    * Jeśli `destination_path` wskazuje na ścieżkę, pod którą na dysku istnieje już fizyczny plik (a nie katalog), system operacyjny uniemożliwi wykonanie operacji, a interpreter natychmiast zgłosi błąd (`IOError`).
+    * Jeśli `destination_path` wskazuje na ścieżkę, pod którą na dysku istnieje już fizyczny plik (a nie katalog), interpreter przerywa działanie i generuje błąd czasu wykonania `IOError`.
 * `.move_to(string destination_path)` -> Działa analogicznie do `.copy_to()`, ale po udanym skopiowaniu fizycznie usuwa oryginalne obiekty z ich źródłowych lokalizacji. Obowiązują te same zasady obsługi błędów (`IOError`).
-* `.delete(bool permanent = false)` -> Domyślnie przenosi wszystkie elementy zbioru do systemowego kosza. Jeśli flaga `permanent == true`, elementy zostaną bezpowrotnie usunięte z dysku. W przypadku braku uprawnień do usunięcia konkretnego pliku ze zbioru, interpreter zgłasza błąd (`IOError`).
+* `.delete(bool permanent = false)` -> Domyślnie przenosi wszystkie elementy zbioru do systemowego kosza. Jeśli flaga `permanent == true`, elementy zostaną bezpowrotnie usunięte z dysku. W przypadku braku uprawnień do usunięcia konkretnego pliku ze zbioru, interpreter zgłasza błąd czasu wykonania `IOError`.
 
-**Uwaga:** W przeciwieństwie do metod filtrujących czy sortujących (które zwracają zmodyfikowany obiekt zbioru), metody operacyjne wykonują wyłącznie fizyczne akcje na dysku i **nie zwracają żadnej wartości**. Próba przypisania ich wyniku do zmiennej (np. `result = pliki.delete();`) zostanie zablokowana przez analizator semantyczny.
+**Uwaga:** W przeciwieństwie do metod filtrujących czy sortujących (które zwracają zmodyfikowany obiekt zbioru), metody operacyjne wykonują wyłącznie fizyczne akcje na dysku i **nie zwracają żadnej wartości**. Próba przypisania ich wyniku do zmiennej (np. `result = pliki.delete();`) zostanie wykryta przez interpreter i wygeneruje **błąd semantyczny**.
 
 #### 5.4. Metody obiektów File i Directory
 
@@ -440,31 +441,34 @@ Obiekty w języku Loon są wirtualnymi reprezentacjami ścieżek, które **nie m
 Wywołanie poniższych metod operacyjnych (np. `.create()`, `.delete()`) wymusza jednak fizyczną interakcję z systemem plików. Jeśli metoda wymaga istnienia pliku (np. usunięcie), a plik nie istnieje (bądź został zmodyfikowany przez zewnętrzny proces), system operacyjny odrzuci to żądanie, a interpreter natychmiastowo wygeneruje błąd czasu wykonania `IOError`.
 
 **Metody obiektu `Directory`:**
-* `.up()` -> Zwraca nowy obiekt `Directory` reprezentujący fizyczny katalog nadrzędny. Wywołanie tej metody na logicznym katalogu głównym systemu plików (np. `/`) z racji braku rodzica powoduje natychmiastowe zgłoszenie błędu (`ValueError`).
+* `.up()` -> Zwraca nowy obiekt `Directory` reprezentujący fizyczny katalog nadrzędny. Wywołanie tej metody na logicznym katalogu głównym systemu plików (np. `/`) z racji braku rodzica powoduje natychmiastowe zgłoszenie błędu czasu wykonania `ValueError`.
 * `.down(string child_name)` -> Zwraca nowy obiekt `Directory` reprezentujący podkatalog o podanej nazwie wewnątrz bieżącego katalogu.
-    * Argument `child_name` musi być samą nazwą folderu. Jeśli zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd (`ValueError`).
-    * Obowiązują tu te same zasady co w głównym konstruktorze: nowy obiekt może wskazywać na nieistniejący fizycznie katalog, ale jeśli byt pod nową ścieżką istnieje i jest plikiem, interpreter zgłosi błąd (`IOError`).
+    * Argument `child_name` musi być samą nazwą folderu. Jeśli zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd czasu wykonania `ValueError`.
+    * Obowiązują tu te same zasady co w głównym konstruktorze: nowy obiekt może wskazywać na nieistniejący fizycznie katalog, ale jeśli byt pod nową ścieżką istnieje i jest plikiem, interpreter zgłosi błąd czasu wykonania `IOError`.
 
 **Metody wspólne dla `File` oraz `Directory`:**
-* `.exists()` -> aktywnie odpytuje system operacyjny, czy fizyczny plik lub katalog znajdujący się pod zapisaną ścieżką istnieje na dysku w momencie wywołania tej metody. Zwraca `true`, jeśli istnieje, lub `false`, jeśli został usunięty/przeniesiony.
+* `.exists()` -> aktywnie odpytuje system operacyjny, czy fizyczny plik lub katalog znajdujący się pod zapisaną ścieżką istnieje na dysku w momencie wywołania tej metody. Zwraca `true`, jeśli istnieje, lub `false`, jeśli nie istnieje.
 * `.create()` -> tworzy fizyczny byt na dysku na podstawie ścieżki zapisanej w obiekcie:
     * Dla **`Directory`**: tworzy nowy, pusty folder (wraz ze wszystkimi brakującymi folderami nadrzędnymi, odpowiednik `mkdir -p`).
     * Dla **`File`**: tworzy nowy, pusty plik. Jeśli foldery nadrzędne w ścieżce nie istnieją, również zostaną automatycznie utworzone.
-    * Jeśli jakikolwiek plik lub folder pod wskazaną ścieżką już istnieje w momencie wywołania tej metody, interpreter natychmiast zgłasza błąd `IOError` w celu ochrony przed przypadkowym nadpisaniem lub wyzerowaniem istniejących danych.
+    * Jeśli jakikolwiek plik lub folder pod wskazaną ścieżką już istnieje w momencie wywołania tej metody, interpreter natychmiast zgłasza błąd czasu wykonania `IOError` w celu ochrony przed przypadkowym nadpisaniem istniejących danych.
 * `.copy_to(string destination_path)` -> kopiuje element do wskazanego folderu docelowego. Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
 * `.move_to(string destination_path)` -> przenosi element do wskazanego folderu docelowego. Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
 * `.rename(string new_name)` -> Zmienia nazwę pliku lub katalogu na nową nazwę `new_name` (przyjmuje wyłącznie nową nazwę bazową z rozszerzeniem, bez ścieżki nadrzędnej). 
-    * Jeśli `new_name` zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd **`ValueError`**.
-    * W celu ochrony przed przypadkową utratą danych, jeśli w danym katalogu istnieje już fizyczny plik lub folder o nazwie `new_name`, interpreter przerywa operację i zgłasza błąd `IOError`.
-* `.delete(bool permanent = false)` -> domyślnie przenosi element do kosza. Flaga `permanent == true` usuwa dane trwale. W przypadku obiektu `Directory`, operacja usuwania zawsze jest rekurencyjna (katalog usuwany jest wraz z całą swoją zawartością).
+    * Jeśli `new_name` zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd czasu wykonania `ValueError`.
+    * W celu ochrony przed przypadkową utratą danych, jeśli w danym katalogu istnieje już fizyczny plik lub folder o nazwie `new_name`, interpreter przerywa operację i zgłasza błąd czasu wykonania `IOError`.
+* `.delete(bool permanent = false)` -> domyślnie przenosi element do kosza. Flaga `permanent == true` usuwa dane trwale. W przypadku obiektu `Directory` operacja usuwania zawsze jest rekurencyjna (katalog usuwany jest wraz z całą swoją zawartością).
 
-**Uwaga:** Należy pamiętać, że standardowe systemy plików POSIX nie wspierają transakcyjności dla operacji masowych. Z tego powodu funkcje operujące na zbiorach (`Fileset`) oraz operacje rekurencyjne na folderach (`Directory`) wykonują się sekwencyjnie i **nie są atomowe**. Jeśli operacja (np. kopiowanie) powiedzie się dla pierwszych 50 plików, a przy 51. wystąpi błąd (np. brak miejsca na dysku), interpreter natychmiast przerwie dalsze działanie i zgłosi błąd `IOError`. Pliki, które zostały już pomyślnie przetworzone przed wystąpieniem błędu, pozostaną w swoim nowym stanie.
+**Uwaga o typach zwrotnych:** Metoda `.exists()` zwraca typ `bool`, a metody `.up()` oraz `.down()` zwracają nowy obiekt typu `Directory`. Pozostałe metody wspólne (`.create()`, `.copy_to()`, `.move_to()`, `.rename()`, `.delete()`) wykonują wyłącznie akcje na dysku i **nie zwracają żadnej wartości**. Próba przypisania ich wyniku do zmiennej (np. `resource = file.create();`) zostanie zablokowana przez interpreter i wygeneruje **błąd semantyczny**.
+
+**Uwaga:** Należy pamiętać, że standardowe systemy plików POSIX nie wspierają transakcyjności dla operacji masowych. Z tego powodu funkcje operujące na zbiorach (`Fileset`) oraz operacje rekurencyjne na folderach (`Directory`) wykonują się sekwencyjnie i **nie są atomowe**. Jeśli operacja (np. kopiowanie) powiedzie się dla pierwszych 50 plików, a przy 51. wystąpi błąd (np. brak miejsca na dysku), interpreter natychmiast przerwie dalsze działanie i zgłosi błąd czasu wykonania `IOError`. Pliki, które zostały już pomyślnie przetworzone przed wystąpieniem błędu, pozostaną w swoim nowym stanie.
 
 ---
 
 ### 6. Instrukcje sterujące
 
 #### 6.1. Instrukcja warunkowa `if`
+
 Pozwala na warunkowe wykonanie bloku kodu. Obsługuje również bloki `elif` dla alternatywnych warunków oraz blok `else` dla przypadku domyślnego.
 
 * *Przykład (if / else):*
@@ -495,6 +499,7 @@ Pozwala na warunkowe wykonanie bloku kodu. Obsługuje również bloki `elif` dla
     ```
 
 #### 6.2. Pętla `while`
+
 Wykonuje blok kodu tak długo, jak długo podany warunek ewaluuje do `true`.
 * *Przykład:*
     ```
@@ -518,13 +523,14 @@ Wykonuje blok kodu tak długo, jak długo podany warunek ewaluuje do `true`.
     ```
 
 #### 6.3. Pętla `foreach`
+
 Dedykowana pętla do bezpiecznego iterowania po wszystkich obiektach znajdujących się wewnątrz zbioru `Fileset`. Zmienna iterująca tworzona jest automatycznie i jest widoczna wyłącznie wewnątrz bloku pętli. Aby uniknąć przysłonięcia, identyfikator zmiennej iterującej musi być unikalny w stosunku do zmiennych zadeklarowanych w zewnętrznym zasięgu.
 
-Ponieważ zbiór `Fileset` może zawierać zarówno pliki, jak i katalogi, Analizator Semantyczny domyślnie traktuje zmienną iterującą jako **typ mieszany**, pozwalając na dostęp wyłącznie do współdzielonych właściwości (np. `.name`, `.path`).
+Ponieważ zbiór `Fileset` może zawierać zarówno pliki, jak i katalogi, próba odwołania się w pętli do właściwości specyficznej tylko dla jednego z tych typów (np. `.size` dla pliku) podczas przetwarzania obiektu typu `Directory`, zakończy się natychmiastowym przerwaniem skryptu i wygenerowaniem **błędu semantycznego**.
 
-Aby bezpiecznie odwołać się do specyficznych właściwości (np. `.size` dla pliku), język oferuje dwa podejścia:
-1. **Filtrowanie zbioru przed pętlą:** Użycie metody `.filter_files()` gwarantuje kompilatorowi, że zbiór zawiera tylko pliki.
-2. **Smart Casting wewnątrz pętli:** Język wspiera operator `is`. Jeśli programista użyje wewnątrz pętli instrukcji warunkowej sprawdzającej typ (np. `if (element is File)`), Analizator Semantyczny w locie "zawęzi" typ tej zmiennej wyłącznie dla bloku kodu wewnątrz tego warunku, odblokowując dostęp do specyficznych właściwości.
+Aby bezpiecznie operować na specyficznych właściwościach, język oferuje dwa podejścia:
+1. **Filtrowanie zbioru przed pętlą:** Użycie metody `.filter_files()` gwarantuje, że w momencie rozpoczęcia iteracji zbiór zawiera wyłącznie pliki.
+2. **Weryfikacja typu "w locie":** Język wspiera operator `is`. Programista może użyć wewnątrz pętli instrukcji warunkowej (np. `if (item is File)`), aby przed odwołaniem się do atrybutów upewnić się, z jakim typem fizycznie ma do czynienia w danej iteracji.
 
 * *Przykład:*
     ```
@@ -534,7 +540,7 @@ Aby bezpiecznie odwołać się do specyficznych właściwości (np. `.size` dla 
         print("Przetwarzam: ", item.name); # Dostępne zawsze
         
         if (item is File) {
-            # Wewnątrz tego bloku kompilator wie, że 'item' to na pewno File
+            # Wewnątrz tego bloku mamy pewność, że odwołanie do .size jest bezpieczne
             print("Rozmiar pliku: ", item.size, " bajtów"); 
         } 
         elif (item is Directory) {
@@ -544,7 +550,7 @@ Aby bezpiecznie odwołać się do specyficznych właściwości (np. `.size` dla 
     ```
 
 #### 6.4. Instrukcje skoku
-Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu wewnątrz pętli `while` oraz `foreach`. Próba użycia tych słów kluczowych poza ciałem pętli zostanie natychmiast wyłapana przez analizator semantyczny jako błąd.
+Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu wewnątrz pętli `while` oraz `foreach`. Próba użycia tych słów kluczowych poza blokiem pętli zostanie natychmiast zablokowana przez interpreter i wygeneruje **błąd semantyczny**.
 
 * **`break`**: Natychmiast przerywa działanie całej (najbardziej zagnieżdżonej) pętli. Wykonywanie programu jest wznawiane od pierwszej instrukcji znajdującej się bezpośrednio za blokiem pętli.
     * *Przykład:*
@@ -585,10 +591,10 @@ Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania 
 * Jeśli wewnątrz bloku `try` wystąpi błąd, wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do odpowiedniego bloku `catch`. 
 * Język obsługuje wielokrotne bloki `catch` z filtrowaniem błędu. Programista może zawęzić blok do konkretnego kodu błędu używając składni `catch (error == ErrorCode)`. 
 * Filtrowanie to opiera się na niejawnej konwersji operatora `==` - przyrównanie obiektu `Error` do literału wyliczeniowego automatycznie sprawdza właściwość `.code` (zgodnie z tabelą operatorów). Dzięki temu zmienna wewnątrz bloku pozostaje nienaruszonym, pełnoprawnym obiektem typu `Error`, co pozwala na swobodny odczyt jej pozostałych atrybutów (np. `error.msg`, `error.source`).
-* Nazwa zmiennej przechwytującej wewnątrz nawiasów jest dowolna (np. `err`, `error`), jednak analizator semantyczny rygorystycznie wymaga, aby była ona **identyczna we wszystkich blokach `catch`** przypisanych do tego samego bloku `try`.
-* Ogólny blok `catch (error)` (bez operatora `==`) pełni rolę "fallbacku" dla wszystkich pozostałych, niewymienionych wcześniej błędów. Jeśli programista go używa, **musi** on znajdować się na samym końcu łańcucha bloków `catch`.
+* Nazwa zmiennej przechwytującej wewnątrz nawiasów jest dowolna (np. `err`, `error`), jednak interpreter rygorystycznie wymaga, aby była ona identyczna we wszystkich blokach `catch` przypisanych do tego samego bloku `try`. Złamanie tej zasady wygeneruje **błąd semantyczny**.
+* Ogólny blok `catch (error)` (bez operatora `==`) pełni rolę "fallbacku" dla wszystkich pozostałych, niewymienionych wcześniej błędów. Jeśli programista go używa, **musi** on znajdować się na samym końcu łańcucha bloków `catch`, w przeciwnym razie interpreter wygeneruje **błąd semantyczny**.
 * Interpreter automatycznie i niejawnie nada zadeklarowanej zmiennej typ `Error` oraz wstrzyknie do niej obiekt błędu. Zmienna ta jest widoczna tylko wewnątrz danego bloku `catch`.
-* Mechanizm przechwytuje **wyłącznie** błędy czasu wykonania. Błędy leksykalne, składniowe i semantyczne zawsze przerywają kompilację.
+* Mechanizm przechwytuje **wyłącznie** błędy czasu wykonania. Błędy leksykalne, składniowe i semantyczne to błędy krytyczne, które zawsze przerywają analizę i działanie skryptu.
 
 * *Przykład:*
     ```
@@ -610,19 +616,22 @@ Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania 
 
 ### 7. Obsługa błędów
 
-Proces analizy i wykonywania skryptu w języku został podzielony na fazy. Język stosuje strategię **akumulacji błędów** na etapach przed uruchomieniem programu, co pozwala na zwrócenie programiście listy kilku błędów w jednym przebiegu analizatora.
+Proces analizy i wykonywania skryptu w języku został podzielony na fazy. Pierwsze napotkane naruszenie reguł natychmiastowo przerywa cały proces.
 
-* **Fazy analizy (Leksykalna, Składniowa, Semantyczna):** W przypadku napotkania niekrytycznego błędu (np. próba redefinicji zmiennej lub funkcji), interpreter loguje go na liście i kontynuuje sprawdzanie reszty pliku. Aby uniknąć kaskadowego zalewu fałszywych błędów, interpreter przerywa analizę po napotkaniu **10 błędów**. W przypadku wystąpienia krytycznego błędu uniemożliwiającego dalszą bezpieczną budowę drzewa dokumentu lub nierozpoznanego symbolu, faza analizy przerywana jest natychmiastowo. Skrypt, w którym wykryto choć jeden błąd w tych fazach, nigdy nie przejdzie do fazy wykonania.
-* **Faza wykonania:** Podczas fizycznego wykonywania skryptu każdy nieobsłużony przez blok `try/catch` błąd natychmiastowo i bezwarunkowo przerywa działanie programu, aby uniknąć nieprzewidywalnego zachowania systemu plików.
+* **Fazy analizy (Leksykalna, Składniowa, Semantyczna):** Wszystkie błędy wykryte na tych etapach (np. nierozpoznany symbol, błąd składniowy, redefinicja zmiennej, niezgodność typów) są traktowane jako błędy krytyczne. W przypadku napotkania nieprawidłowości, dany moduł natychmiastowo przerywa pracę i zgłasza wyjątek. Skrypt, w którym wykryto błąd na jakimkolwiek etapie wstępnym, nigdy nie przejdzie do fazy wykonania.
 
-Komunikaty o błędach zgłaszane przez interpreter na standardowe wyjście (stderr) są ustandaryzowane i zawsze wskazują dokładną lokalizację problemu.
+* **Faza wykonania:** Podczas fizycznego wykonywania skryptu każdy błąd semantyczny oraz każdy nieobsłużony przez blok `try/catch` błąd czasu wykonania natychmiastowo i bezwarunkowo przerywa działanie programu.
+
+Komunikaty o błędach zgłaszane przez interpreter na standardowe wyjście są ustandaryzowane i zawsze wskazują dokładną lokalizację problemu.
 
 #### 7.1. Błędy leksykalne
+
 Wykrywane przez Lexer, gdy ciąg znaków nie pasuje do żadnego zdefiniowanego tokenu.
 * *Przykład błędu:* Niezamknięty cudzysłów.
 * *Przykładowy komunikat:* `[Lexical Error] Line 12, Column 15: Unclosed string literal.`
 
 #### 7.2. Błędy składniowe
+
 Wykrywane przez Parser, gdy ułożenie tokenów narusza gramatykę EBNF języka, lub gdy na poziomie struktury globalnej naruszono zasady unikalności (redefinicja funkcji lub typu wyliczeniowego).
 * *Przykłady błędów:* Brakujący nawias zamykający w instrukcji `if`, brak średnika, próba ponownego zadeklarowania istniejącej funkcji lub enuma.
 * *Przykładowe komunikaty:*
@@ -630,7 +639,8 @@ Wykrywane przez Parser, gdy ułożenie tokenów narusza gramatykę EBNF języka,
   * `[Syntax Error] Line 10, Column 1: Redefinition of identifier 'Status'.`
 
 #### 7.3. Błędy semantyczne
-Wykrywane podczas analizy zbudowanego drzewa dokumentu. Składnia jest poprawna, ale kod narusza zasady logiki i bezpieczeństwa języka.
+
+Wykrywane w trakcie ewaluacji zbudowanego drzewa obiektów. Składnia jest poprawna, ale kod narusza zasady logiki i bezpieczeństwa języka.
 * *Przykłady błędów:* Niezgodność typów w wyrażeniach arytmetycznych, próba nadpisania wbudowanego identyfikatora (np. wbudowanej funkcji systemowej), zduplikowanie nazwy składowej lub wartości liczbowej wewnątrz typu wyliczeniowego, próba użycia instrukcji `break` poza pętlą, czy próba sortowania zbioru po typie logicznym (`bool`).
 * *Przykładowe komunikaty:*
   * `[Semantic Error] Line 22, Column 5: Type mismatch. Cannot apply operator '+' to types 'Fileset' and 'int'.`
@@ -641,13 +651,14 @@ Wykrywane podczas analizy zbudowanego drzewa dokumentu. Składnia jest poprawna,
   * `[Semantic Error] Line 45, Column 20: Invalid type for sorting. Cannot order by type 'bool'. Expected 'int', 'float', or 'string'.`
 
 #### 7.4. Błędy czasu wykonania
-Wykrywane w trakcie ewaluacji poprawnie skompilowanego drzewa dokumentu. Są to jedyne błędy, które generują obiekt `Error` i mogą zostać przechwycone przez instrukcję `try/catch`. Jeśli wystąpią poza blokiem `try`, bezwarunkowo przerywają działanie programu.
+
+Wykrywane w trakcie ewaluacji poprawnie zbudowanego drzewa dokumentu. Są to jedyne błędy, które generują obiekt `Error` i mogą zostać przechwycone przez instrukcję `try/catch`. Jeśli wystąpią poza blokiem `try`, bezwarunkowo przerywają działanie programu.
 
 Język standaryzuje błędy czasu wykonania za pomocą 6 wbudowanych literałów wyliczeniowych, które pod spodem posiadają przypisane na sztywno kody systemowe:
 
 | Literał | Kod systemowy | Kiedy występuje? |
 | :--- | :---: | :--- |
-| `ValueError` | **`1`** | Błędy logiczne w argumentach: nieudane rzutowanie typu (np. `"abc" as int`), niedozwolone znaki w nazwie pliku (np. w metodzie `.rename()`), przekazanie ujemnej liczby do metody `.take()` lub wywołanie metody `.first()` na pustym zbiorze `Fileset`. |
+| `ValueError` | **`1`** | Błędy logiczne w argumentach: nieudane rzutowanie typu (np. `"abc" as int`), niedozwolone znaki w nazwie pliku (np. w metodzie `.rename()`), przekazanie ujemnej liczby do metody `.take_first()` lub wywołanie metody `.first()` na pustym zbiorze `Fileset`. |
 | `PermissionError` | **`2`** | Próba modyfikacji, usunięcia lub odczytu pliku/katalogu bez odpowiednich uprawnień systemu operacyjnego. |
 | `IOError` | **`3`** | Błędy interakcji z dyskiem: fizyczny brak podanej ścieżki, blokada pliku przez inny proces, modyfikacja dysku przez zewnętrzny proces w trakcie działania skryptu lub konflikt typów na dysku (np. użycie konstruktora `Directory()` na ścieżce będącej plikiem). |
 | `LimitExceeded` | **`4`** | Osiągnięcie maksymalnej głębokości rekurencji (domyślnie 1000) przy przechodzeniu po drzewie dokumentu lub głębokich strukturach katalogów. |
