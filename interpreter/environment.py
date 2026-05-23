@@ -1,6 +1,17 @@
-from typing import Any, Dict, Optional, List
+from typing import Any, Dict, Optional, List, Callable, TYPE_CHECKING
 from interpreter.exceptions import SemanticError
 
+if TYPE_CHECKING:
+    from interpreter.interpreter import InterpreterVisitor
+
+class BuiltInFunction:
+    def __init__(self, name: str, native_callable: Callable[[List[Any]], Any]):
+        self.name = name
+        self.native_callable = native_callable
+
+    def accept(self, visitor: 'InterpreterVisitor') -> Any:
+        context = visitor.environment.get_call_context()
+        return self.native_callable(context.arguments)
 
 class CallContext:
     def __init__(self, arguments: List[Any]):
