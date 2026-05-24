@@ -377,19 +377,17 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 #### 5.2. Konstruktory typów złożonych
 
 * `File(string path)`
-    * Zwraca obiekt `File` będący "uchwytem" dla wskazanej ścieżki. Obiekt może zostać utworzony niezależnie od tego, czy fizyczny plik aktualnie istnieje na dysku.
-    * Jeśli fizyczny byt pod wskazaną ścieżką *istnieje* w momencie wywołania konstruktora, ale jest katalogiem (a nie plikiem), interpreter natychmiast przerywa działanie i zgłasza błąd czasu wykonania `IOError`.
+    * Zwraca obiekt `File` będący wirtualnym "uchwytem" dla wskazanej ścieżki. Obiekt zostaje utworzony niezależnie od tego, czy fizyczny plik aktualnie istnieje na dysku, dla nieistniejących plików właściwości odczytujące rozmiar zwracają wartość `0`.  
 * `Directory(string path)`
-    * Zwraca obiekt `Directory` będący "uchwytem" dla wskazanej ścieżki. Podobnie jak w przypadku pliku, fizyczny katalog nie musi istnieć w momencie tworzenia obiektu.
-    * Jeśli fizyczny byt pod wskazaną ścieżką *istnieje* w momencie wywołania konstruktora, ale jest plikiem (a nie katalogiem), interpreter natychmiast przerywa działanie i zgłasza błąd czasu wykonania `IOError`.
+    * Zwraca obiekt `Directory` będący wirtualnym "uchwytem" dla wskazanej ścieżki. Podobnie jak w przypadku pliku, fizyczny katalog nie musi istnieć w momencie tworzenia obiektu.
 * `Fileset(string path, int max_depth = 0)`
-    * Skanuje katalog pod podaną ścieżką `path` i zwraca zbiór (`Fileset`) zawierający znalezione w nim pliki (`File`) oraz podkatalogi (`Directory`).
-    * Jeśli podana ścieżka `path` nie istnieje lub wskazuje na plik zamiast na katalog, interpreter natychmiast przerywa działanie i zgłasza błąd czasu wykonania `IOError`.
+    * Zwraca zbiór (`Fileset`) zawierający pliki (`File`) oraz podkatalogi (`Directory`) znalezione pod podaną ścieżką `path`.
+    * Jeśli podana ścieżka `path` nie istnieje fizycznie na dysku lub nie jest katalogiem, konstruktor bezpiecznie zwróci pusty zbiór.
     * Parametr opcjonalny `max_depth` określa maksymalną głębokość przeszukiwania:
         * `0` (domyślnie): skanuje wyłącznie bezpośrednio podaną ścieżkę (bez wchodzenia do podkatalogów).
         * `> 0`: określa ile poziomów podkatalogów funkcja ma przeszukać (np. `1` oznacza wejście tylko jeden poziom w dół).
         * `-1`: oznacza brak limitu głębokości (pełne, rekursywne przeszukanie całego drzewa katalogów).
-        * Próba przekazania wartości mniejszej niż `-1` zostanie zablokowana przez interpreter i wygeneruje błąd czasu wykonania `ValueError`.
+        * Próba przekazania wartości mniejszej niż `-1` (np. ujemnej innej niż brak limitu) zostanie zablokowana przez interpreter i wygeneruje błąd czasu wykonania `ValueError`.
 
 #### 5.3. Metody obiektu Fileset
 
@@ -524,7 +522,82 @@ Wykonuje blok kodu tak długo, jak długo podany warunek ewaluuje do `true`.
 
 #### 6.3. Pętla `foreach`
 
-Dedykowana pętla do bezpiecznego iterowania po wszystkich obiektach znajdujących się wewnątrz zbioru `Fileset`. Zmienna iterująca tworzona jest automatycznie i jest widoczna wyłącznie wewnątrz bloku pętli. Aby uniknąć przysłonięcia, identyfikator zmiennej iterującej musi być unikalny w stosunku do zmiennych zadeklarowanych w zewnętrznym zasięgu.
+Dedykowana pętla do bezpiecznego iterowania po wszystkich obiektach znajdujących się wewnątrz zbioru `Fileset`. Próba użycia jakiegokolwiek innego typu po słowie kluczowym `in` zostanie wykryta przez interpreter oraz wygeneruje **błąd semantyczny**
+
+* *Poprawne użycie pętli:*
+    ```
+    fileset = Fileset("/home/user/data");
+    
+    foreach item in fileset {
+        # ...
+    }
+    ```
+
+* *Niepoprawne użycie pętli:*
+    ```
+    fileset = 10;
+    
+    foreach item in fileset { # BŁĄD SEMANTYCZNY: fileset jest typu int
+        # ...
+    }
+    ```
+
+Zmienna iterująca jest widoczna wyłącznie wewnątrz bloku pętli, a po zakończeniu bloku pętli zostaje usunięta. 
+
+* *Przykład:*
+    ```
+    fileset = Fileset("/home/user/data");
+    
+    foreach item in fileset {
+        # ...
+    }
+    print(item);    # BŁAD SEMANTYCZNY: użycie iteratora poza pętlą
+    ```
+
+Ze względu na to, że język nie obsługuje przysłaniania zmiennych, identyfikator zmiennej iterującej musi być unikalny w stosunku do identyfikatorów już istniejących w aktualnym zasięgu. Użycie zadeklarowanej wcześniej zmiennej jako iteratora zostanie wykryte przez interpreter i wygeneruje **błąd semantyczny**.
+
+* *Przykład:*
+    ```
+    item = "some_item";
+    files = Fileset("/home/user/docs");
+
+    # BŁĄD SEMANTYCZNY: użycie zadeklarowanego wcześniej identyfikatora jako iteratora
+    foreach item in files { 
+        # ...
+    }
+    ```
+
+Zmienne zadeklarowane poza blokiem pętli są widoczne i modyfikowalne wewnątrz niego.
+
+* *Przykład:*
+    ```
+    total_size = 0;
+    files = Fileset("/home/user/data");
+
+    foreach item in files {
+        if (item is File) {
+            total_size += item.size;
+        }
+    }
+
+    # Wartość total_size zostanie zaktualizowana zgodnie z instrukcjami zawartymi w pętli
+    print("Całkowity rozmiar plików: ", total_size, " bajtów"); 
+    ```
+
+Zmienne zadeklarowane wewnątrz bloku pętli są usuwane po zakończeniu działania pętli, próba odwołania się do takiej zmiennej poza blokiem pętli wygeneruje **błąd semantyczny**.
+
+* *Przykład:*
+    ```
+    files = Fileset("/home/user/data");
+
+    foreach item in files {
+        internal_variable = 123;
+        # ...
+    }
+
+    # BŁĄD SEMANTYCZNY: użycie zmiennej wewnętrznej poza jej blokiem
+    print(internal_variable);
+    ```
 
 Ponieważ zbiór `Fileset` może zawierać zarówno pliki, jak i katalogi, próba odwołania się w pętli do właściwości specyficznej tylko dla jednego z tych typów (np. `.size` dla pliku) podczas przetwarzania obiektu typu `Directory`, zakończy się natychmiastowym przerwaniem skryptu i wygenerowaniem **błędu semantycznego**.
 
@@ -534,9 +607,9 @@ Aby bezpiecznie operować na specyficznych właściwościach, język oferuje dwa
 
 * *Przykład:*
     ```
-    elementy = Fileset("/home/user/data");
+    fileset = Fileset("/home/user/data");
     
-    foreach item in elementy {
+    foreach item in fileset {
         print("Przetwarzam: ", item.name); # Dostępne zawsze
         
         if (item is File) {
@@ -550,6 +623,7 @@ Aby bezpiecznie operować na specyficznych właściwościach, język oferuje dwa
     ```
 
 #### 6.4. Instrukcje skoku
+
 Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu wewnątrz pętli `while` oraz `foreach`. Próba użycia tych słów kluczowych poza blokiem pętli zostanie natychmiast zablokowana przez interpreter i wygeneruje **błąd semantyczny**.
 
 * **`break`**: Natychmiast przerywa działanie całej (najbardziej zagnieżdżonej) pętli. Wykonywanie programu jest wznawiane od pierwszej instrukcji znajdującej się bezpośrednio za blokiem pętli.
@@ -586,6 +660,7 @@ Język wspiera instrukcje pozwalające na modyfikację standardowego przepływu 
         ```
 
 #### 6.5. Blok `try/catch`
+
 Mechanizm pozwalający na przechwytywanie i obsługę błędów czasu wykonania (np. wygenerowanych podczas operacji dyskowych) bez przerywania działania całego skryptu. 
 
 * Jeśli wewnątrz bloku `try` wystąpi błąd, wykonywanie tego bloku jest natychmiast przerywane, a sterowanie przechodzi do odpowiedniego bloku `catch`. 
