@@ -11,3 +11,7 @@ class LexerConfig:
 @dataclass
 class ParserConfig:
     syntax_errors_limit: int = 10
+
+@dataclass
+class InterpreterConfig:
+    max_recursion_depth: int = 1000
