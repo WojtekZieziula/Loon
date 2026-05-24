@@ -11,8 +11,22 @@ class BuiltInFunction:
 
     def accept(self, visitor: 'InterpreterVisitor') -> Any:
         context = visitor.environment.get_call_context()
-        return self.native_callable(context.arguments)
-
+        try:
+            return self.native_callable(context.arguments)
+        
+        except SemanticError as e:
+            raise SemanticError(e.message, visitor.current_call_position)
+        except ValueError as e:
+            visitor._raise_runtime_error("ValueError", str(e), visitor.current_call_position)
+        except PermissionError as e:
+            visitor._raise_runtime_error("PermissionError", str(e), visitor.current_call_position)
+        except (IOError, OSError) as e:
+            visitor._raise_runtime_error("IOError", str(e), visitor.current_call_position)
+        except RecursionError as e:
+            visitor._raise_runtime_error("LimitExceeded", str(e), visitor.current_call_position)
+        except Exception as e:
+            visitor._raise_runtime_error("UnknownError", f"Unexpected system error: {str(e)}", visitor.current_call_position)
+        
 class CallContext:
     def __init__(self, arguments: List[Any]):
         self.arguments = arguments
