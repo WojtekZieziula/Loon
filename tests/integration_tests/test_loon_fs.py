@@ -7,15 +7,13 @@ from unittest.mock import patch
 from tests.integration_tests.base_test import BaseLoonTest
 from interpreter.exceptions import LoonRuntimeError, SemanticError
 
-class TestLoonFileSystem(BaseLoonTest):
+class _BaseLoonFSTest(BaseLoonTest):
 
-    # ======================= HELPER METHODS =======================
- 
     def setUp(self):
         """
         Creates temporary directory structure for each test.
         Automatically cleaned up after the test finishes.
-        
+
         Structure:
         <base_path>/
         ├── file1.txt
@@ -27,37 +25,39 @@ class TestLoonFileSystem(BaseLoonTest):
         """
         self.test_dir = tempfile.TemporaryDirectory()
         self.base_path = Path(self.test_dir.name)
-        self.base_str = str(self.base_path) 
+        self.base_str = str(self.base_path)
 
         self.file1 = self.base_path / "file1.txt"
         self.file1.write_text("Hello, World!")
-        
+
         self.subdir = self.base_path / "subdir"
         self.subdir.mkdir()
-        
+
         self.symlink_path = self.base_path / "symlink.txt"
         self.symlink_path.symlink_to(self.file1)
         self.symlink_str = str(self.symlink_path)
-        
+
         self.file2 = self.subdir / "file2.log"
         self.file2.write_text("Warning")
-        
+
         self.subsubdir = self.subdir / "subsubdir"
         self.subsubdir.mkdir()
 
         self.file3 = self.subsubdir / "file3.tmp"
         self.file3.write_text("Deep")
-        
+
     def tearDown(self):
         """Removes the temporary directory after the test."""
         self.test_dir.cleanup()
+
+
+class TestLoonFileSystem(_BaseLoonFSTest):
 
     # =========================== FILE ===========================
 
     def test_file_attributes_are_read_only(self):
         """
         Tests if the properties of the File object are read-only.
-        The interpreter should throw an L-Value violation upon assignment attempt.
         """
         code = f"""
         main() {{
@@ -178,7 +178,6 @@ class TestLoonFileSystem(BaseLoonTest):
     def test_directory_attributes_are_read_only(self):
         """
         Tests if the properties of the Directory object are read-only.
-        The interpreter should throw an L-Value violation upon assignment attempt.
         """
 
         code = f"""
@@ -443,5 +442,403 @@ class TestLoonFSOperations(BaseLoonTest):
         # TODO: Test +, -, +=, -= for adding/removing Filesets, Files, and Directories
         pass
 
-if __name__ == '__main__':
-    unittest.main()
+class TestLoonFileOperations(_BaseLoonFSTest):
+
+    def test_file_size_updates_after_write(self):
+        """
+        Tests whether file size will increase after changes between scans.
+        """
+        original_size = self.file1.stat().st_size
+
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            print(f.size);
+        }}
+        """
+        output1 = self.run_and_capture_output(code)
+        self.assertEqual(output1, str(original_size))
+
+        self.file1.write_text("extended content.")
+
+        output2 = self.run_and_capture_output(code)
+        new_size = self.file1.stat().st_size
+        self.assertEqual(output2, str(new_size))
+        self.assertGreater(new_size, original_size)
+
+    def test_file_create_standard(self):
+        """
+        Tests whether .create() creates an empty file on disk.
+        """
+        
+        target = self.base_str + "/new_file.txt"
+        code = f"""
+        main() {{
+            f = File("{target}");
+            print(f.exists());
+            f.create();
+            print(f.exists());
+        }}
+        """
+        output = self.run_and_capture_output(code)
+        self.assertEqual(output, "false\ntrue")
+        self.assertEqual(Path(target).stat().st_size, 0)
+
+    def test_file_create_fails_if_file_exists(self):
+        """
+        Tests if .create() will raise an IOError when a file with that name already exists.
+        """
+
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.create();
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_create_fails_if_directory_exists(self):
+        """
+        Tests if .create() will raise an IOError when a directory with that name already exists.
+        """
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/subdir");
+            f.create();
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_create_creates_missing_parent_directories(self):
+        """
+        Tests whether .create() resolves missing parent directories correctly.
+        """
+        target_dir = self.base_str + "/a/b/c"
+        target_file = target_dir + "/new_file.txt"
+
+        code = f"""
+        main() {{
+            f = File("{target_file}");
+            d = Directory("{target_dir}");
+            print(d.exists());
+            f.create();
+            print(f.exists());
+        }}
+        """
+        output = self.run_and_capture_output(code)
+        self.assertEqual(output, "false\ntrue")
+
+    def test_file_create_fails_when_parent_conflicts_with_existing_file(self):
+        """
+        Tests whether .create() raises IOError when a parent path component is an existing file.
+        """
+        target = self.base_str + "/file1.txt/child.txt"
+        
+        code = f"""
+        main() {{
+            f = File("{target}");
+            f.create();
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_create_produces_empty_file(self):
+        """
+        Tests if a created file is empty.
+        """
+        target = self.base_str + "/empty.txt"
+        
+        code = f"""
+        main() {{
+            f = File("{target}");
+            print(f.exists());
+            f.create();
+            print(f.size);
+        }}
+        """
+        output = self.run_and_capture_output(code)
+        self.assertEqual(output, "false\n0")
+        self.assertEqual(Path(target).stat().st_size, 0)
+
+    def test_file_exists(self):
+        """Tests that .exists() works."""
+
+        code = f"""
+        main() {{
+            real = File("{self.base_str}/file1.txt");
+            ghost = File("{self.base_str}/no_such_file.txt");
+            print(real.exists(), " ", ghost.exists());
+        }}
+        """
+        output = self.run_and_capture_output(code)
+        self.assertEqual(output, "true false")
+
+    def test_file_copy_to_standard(self):
+        """
+        Tests .copy_to() standard case.
+        """
+        dest_dir = self.base_str + "/dest"
+        Path(dest_dir).mkdir()
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.copy_to("{dest_dir}");
+        }}
+        """
+        self.assertFalse((Path(dest_dir) / "file1.txt").exists())
+        self.run_script(code)
+        self.assertTrue((Path(dest_dir) / "file1.txt").exists())
+        self.assertTrue(self.file1.exists())
+
+    def test_file_copy_to_creates_missing_destination(self):
+        """
+        Tets if .copy_to() creates destination directory if it doesn't exist.
+        """
+        dest_dir = self.base_str + "/new_dest"
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.copy_to("{dest_dir}");
+        }}
+        """
+        self.assertFalse((Path(dest_dir)).exists())
+        self.run_script(code)
+        self.assertTrue((Path(dest_dir) / "file1.txt").exists())
+
+    def test_file_copy_to_fails_if_destination_already_has_file(self):
+        """
+        Tests if .copy_to() raises IOError when the target file already exists.
+        """
+        dest_dir = self.base_str + "/dest"
+        Path(dest_dir).mkdir()
+        (Path(dest_dir) / "file1.txt").write_text("existing")
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.copy_to("{dest_dir}");
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_copy_to_fails_when_parent_creation_conflicts(self):
+        """
+        Tests whether .copy_to() raises IOError when there is a parent conflict
+        ."""
+        dest_dir = self.base_str + "/file1.txt/subdir"
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file2.log");
+            f.copy_to("{dest_dir}");
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_move_to_standard(self):
+        """
+        Tests .move_to() standard case.
+        """
+        dest_dir = self.base_str + "/dest"
+        Path(dest_dir).mkdir()
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.move_to("{dest_dir}");
+        }}
+        """
+        self.assertFalse((Path(dest_dir) / "file1.txt").exists())
+        self.run_script(code)
+        self.assertTrue((Path(dest_dir) / "file1.txt").exists())
+        self.assertFalse(self.file1.exists())
+
+    def test_file_move_to_creates_missing_destination(self):
+        """
+        Tets if .move_to() creates destination directory if it doesn't exist.
+        """
+        dest_dir = self.base_str + "/new_dest"
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.move_to("{dest_dir}");
+        }}
+        """
+        self.run_script(code)
+        self.assertTrue((Path(dest_dir) / "file1.txt").exists())
+        self.assertFalse(self.file1.exists())
+
+    def test_file_move_to_fails_if_destination_already_has_file(self):
+        """
+        Tests if .move_to() raises IOError when the target file already exists.
+        """
+        dest_dir = self.base_str + "/dest"
+        Path(dest_dir).mkdir()
+        (Path(dest_dir) / "file1.txt").write_text("existing")
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.move_to("{dest_dir}");
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_move_to_fails_when_parent_creation_conflicts(self):
+        """
+        Tests whether .move_to() raises IOError when there is a parent conflict
+        """
+        dest_dir = self.base_str + "/file1.txt/subdir"
+
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/subdir/file2.log");
+            f.move_to("{dest_dir}");
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_rename_standard(self):
+        """
+        Tests .rename() standard case.
+        """
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.rename("renamed.txt");
+        }}
+        """
+        self.run_script(code)
+        self.assertTrue((self.base_path / "renamed.txt").exists())
+        self.assertFalse(self.file1.exists())
+
+    def test_file_rename_fails_with_path_separator(self):
+        """
+        Tests if .rename() raises ValueError when path contains separators.
+        """
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.rename("subdir/renamed.txt");
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "ValueError")
+
+    def test_file_rename_fails_if_target_exists(self):
+        """
+        Tests if .rename() raises IOError when target already exists.
+        """
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.rename("subdir");
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_delete_standard(self):
+        """
+        Tests .delete() standard case.
+        """
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.delete(true);
+        }}
+        """
+        self.assertTrue(self.file1.exists())
+        self.run_script(code)
+        self.assertFalse(self.file1.exists())
+
+    def test_file_delete_fails_if_file_does_not_exist(self):
+        """
+        Tests if .delete() raises IOError when target doesn't exist.
+        """
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/ghost.txt");
+            f.delete(true);
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_delete_fails_if_path_is_directory(self):
+        """
+        Tests if .delete() on a File object raises IOError when target points to a directory.
+        """
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/subdir");
+            f.delete(true);
+        }}
+        """
+        with self.assertRaises(LoonRuntimeError) as context:
+            self.run_script(code)
+        self.assertEqual(context.exception.loon_error.code.item_name, "IOError")
+
+    def test_file_delete_permanent_vs_trash(self):
+        """Tests .delete() permanent flag."""
+        code_permanent = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.delete(true);
+        }}
+        """
+        self.run_script(code_permanent)
+        self.assertFalse(self.file1.exists())
+
+        self.file1.write_text("Hello, World!")
+        code_default = f"""
+        main() {{
+            f = File("{self.base_str}/file1.txt");
+            f.delete();
+        }}
+        """
+        self.run_script(code_default)
+        self.assertFalse(self.file1.exists())
+
+    def test_file_void_method_assignment_raises_semantic_error(self):
+        """
+        Tests if assigning return of a void method raises SemanticError.
+        """
+        
+        code = f"""
+        main() {{
+            f = File("{self.base_str}/new.txt");
+            result = f.create();
+        }}
+        """
+        with self.assertRaises(SemanticError) as context:
+            self.run_script(code)
+        self.assertIn("void", str(context.exception).lower())
+
