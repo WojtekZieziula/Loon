@@ -96,15 +96,15 @@ def _verify_args(func_name: str, args: List[Any], expected_types: List[type], de
 
 def _populate_fileset(fileset: LoonFileset, current_dir: Path, current_depth: int, max_depth: int) -> None:
     """Recursive helper to physically scan the disk and populate the fileset."""
+    if max_depth != -1 and current_depth > max_depth:
+        return
+    
     if current_depth > InterpreterConfig.max_recursion_depth:
         raise RecursionError(f"Maximum directory scanning depth ({InterpreterConfig.max_recursion_depth}) exceeded.")
 
-    if max_depth != -1 and current_depth > max_depth:
-        return
-        
     for item in current_dir.iterdir():
         if item.is_file():
-            fileset.add_element(LoonFile(str(item)))
+            fileset._add_element(LoonFile(str(item)))
         elif item.is_dir():
-            fileset.add_element(LoonDirectory(str(item)))
+            fileset._add_element(LoonDirectory(str(item)))
             _populate_fileset(fileset, item, current_depth + 1, max_depth)
