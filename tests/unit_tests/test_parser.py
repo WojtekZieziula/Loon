@@ -250,13 +250,140 @@ class TestParserUnit(unittest.TestCase):
         ]
         self._assert_syntax_error(tokens, "_try_parse_enum_def", "Expected '}' at the end of enum definition.")
 
+    def test_try_parse_enum_def_auto_increment_all(self):
+        tokens = [
+            self._create_token(TokenType.ENUM, "enum"),
+            self._create_token(TokenType.IDENTIFIER, "Color"),
+            self._create_token(TokenType.LBRACE, "{"),
+            self._create_token(TokenType.IDENTIFIER, "RED"),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.IDENTIFIER, "GREEN"),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.IDENTIFIER, "BLUE"),
+            self._create_token(TokenType.RBRACE, "}"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        result = parser._try_parse_enum_def()
+
+        self.assertFalse(error_handler.has_errors())
+        self.assertEqual(result.items[0].value, 0)
+        self.assertEqual(result.items[1].value, 1)
+        self.assertEqual(result.items[2].value, 2)
+
+    def test_try_parse_enum_def_auto_increment_after_explicit(self):
+        tokens = [
+            self._create_token(TokenType.ENUM, "enum"),
+            self._create_token(TokenType.IDENTIFIER, "Color"),
+            self._create_token(TokenType.LBRACE, "{"),
+            self._create_token(TokenType.IDENTIFIER, "RED"),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.IDENTIFIER, "GREEN"),
+            self._create_token(TokenType.ASSIGN, "="),
+            self._create_token(TokenType.INT_LITERAL, 10),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.IDENTIFIER, "BLUE"),
+            self._create_token(TokenType.RBRACE, "}"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        result = parser._try_parse_enum_def()
+
+        self.assertFalse(error_handler.has_errors())
+        self.assertEqual(result.items[0].value, 0)
+        self.assertEqual(result.items[1].value, 10)
+        self.assertEqual(result.items[2].value, 11)
+
+    def test_try_parse_enum_def_auto_increment_from_explicit_start(self):
+        tokens = [
+            self._create_token(TokenType.ENUM, "enum"),
+            self._create_token(TokenType.IDENTIFIER, "Status"),
+            self._create_token(TokenType.LBRACE, "{"),
+            self._create_token(TokenType.IDENTIFIER, "A"),
+            self._create_token(TokenType.ASSIGN, "="),
+            self._create_token(TokenType.INT_LITERAL, 5),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.IDENTIFIER, "B"),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.IDENTIFIER, "C"),
+            self._create_token(TokenType.RBRACE, "}"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        result = parser._try_parse_enum_def()
+
+        self.assertFalse(error_handler.has_errors())
+        self.assertEqual(result.items[0].value, 5)
+        self.assertEqual(result.items[1].value, 6)
+        self.assertEqual(result.items[2].value, 7)
+
+    def test_try_parse_enum_def_duplicate_name_error(self):
+        tokens = [
+            self._create_token(TokenType.ENUM, "enum"),
+            self._create_token(TokenType.IDENTIFIER, "Color"),
+            self._create_token(TokenType.LBRACE, "{"),
+            self._create_token(TokenType.IDENTIFIER, "RED"),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.IDENTIFIER, "RED"),
+            self._create_token(TokenType.RBRACE, "}"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        parser._try_parse_enum_def()
+
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Duplicate item name 'RED' in enum 'Color'.", error_handler.errors[0])
+
+    def test_try_parse_enum_def_duplicate_explicit_value_error(self):
+        tokens = [
+            self._create_token(TokenType.ENUM, "enum"),
+            self._create_token(TokenType.IDENTIFIER, "Color"),
+            self._create_token(TokenType.LBRACE, "{"),
+            self._create_token(TokenType.IDENTIFIER, "RED"),
+            self._create_token(TokenType.ASSIGN, "="),
+            self._create_token(TokenType.INT_LITERAL, 1),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.IDENTIFIER, "GREEN"),
+            self._create_token(TokenType.ASSIGN, "="),
+            self._create_token(TokenType.INT_LITERAL, 1),
+            self._create_token(TokenType.RBRACE, "}"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        parser._try_parse_enum_def()
+
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Duplicate item value 1 in enum 'Color'", error_handler.errors[0])
+
+    def test_try_parse_enum_def_implicit_value_collision_error(self):
+        tokens = [
+            self._create_token(TokenType.ENUM, "enum"),
+            self._create_token(TokenType.IDENTIFIER, "Color"),
+            self._create_token(TokenType.LBRACE, "{"),
+            self._create_token(TokenType.IDENTIFIER, "RED"),
+            self._create_token(TokenType.COMMA, ","),
+            self._create_token(TokenType.IDENTIFIER, "BLUE"),
+            self._create_token(TokenType.ASSIGN, "="),
+            self._create_token(TokenType.INT_LITERAL, 0),
+            self._create_token(TokenType.RBRACE, "}"),
+            self._create_token(TokenType.EOF)
+        ]
+        parser, error_handler = self._create_parser(tokens)
+        parser._try_parse_enum_def()
+
+        self.assertTrue(error_handler.has_errors())
+        self.assertIn("Duplicate item value 0 in enum 'Color'", error_handler.errors[0])
+
     # =========================================================================
     # TESTS FOR: _try_parse_enum_item
     # =========================================================================
 
     def test_try_parse_enum_item_returns_none(self):
         tokens = [self._create_token(TokenType.INT_LITERAL, 1), self._create_token(TokenType.EOF)]
-        self._assert_returns_none(tokens, "_try_parse_enum_item", TokenType.INT_LITERAL)
+        parser, _ = self._create_parser(tokens)
+        result = parser._try_parse_enum_item()
+        self.assertIsNone(result)
+        self.assertEqual(parser._current_token.type, TokenType.INT_LITERAL)
 
     def test_try_parse_enum_item_simple(self):
         tokens = [
@@ -265,7 +392,7 @@ class TestParserUnit(unittest.TestCase):
         ]
         parser, _ = self._create_parser(tokens)
         result = parser._try_parse_enum_item()
-        
+
         self.assertIsInstance(result, EnumItem)
         self.assertEqual(result.name, "RED")
         self.assertIsNone(result.value)
@@ -279,7 +406,7 @@ class TestParserUnit(unittest.TestCase):
         ]
         parser, _ = self._create_parser(tokens)
         result = parser._try_parse_enum_item()
-        
+
         self.assertEqual(result.name, "GREEN")
         self.assertEqual(result.value, 10)
 
@@ -293,7 +420,7 @@ class TestParserUnit(unittest.TestCase):
         ]
         parser, _ = self._create_parser(tokens)
         result = parser._try_parse_enum_item()
-        
+
         self.assertEqual(result.name, "BLUE")
         self.assertEqual(result.value, -5)
 
@@ -304,7 +431,10 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.STRING_LITERAL, "not_an_int"),
             self._create_token(TokenType.EOF)
         ]
-        self._assert_syntax_error(tokens, "_try_parse_enum_item", "Enum item value must be an integer literal.")
+        parser, error_handler = self._create_parser(tokens)
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_enum_item()
+        self.assertIn("Enum item value must be an integer literal.", error_handler.errors[0])
 
     def test_try_parse_enum_item_missing_value_after_assign(self):
         tokens = [
@@ -312,7 +442,10 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.ASSIGN, "="),
             self._create_token(TokenType.EOF)
         ]
-        self._assert_syntax_error(tokens, "_try_parse_enum_item", "Enum item value must be an integer literal.")
+        parser, error_handler = self._create_parser(tokens)
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_enum_item()
+        self.assertIn("Enum item value must be an integer literal.", error_handler.errors[0])
 
     def test_try_parse_enum_item_missing_value_after_minus(self):
         tokens = [
@@ -321,7 +454,10 @@ class TestParserUnit(unittest.TestCase):
             self._create_token(TokenType.MINUS, "-"),
             self._create_token(TokenType.EOF)
         ]
-        self._assert_syntax_error(tokens, "_try_parse_enum_item", "Enum item value must be an integer literal.")
+        parser, error_handler = self._create_parser(tokens)
+        with self.assertRaisesRegex(Exception, "Compilation aborted due to syntax errors."):
+            parser._try_parse_enum_item()
+        self.assertIn("Enum item value must be an integer literal.", error_handler.errors[0])
 
     # =========================================================================
     # TESTS FOR: _try_parse_function_def
