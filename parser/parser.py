@@ -170,16 +170,36 @@ class Parser:
             self._try_parse_enum_item(), 
             "Enum must contain at least one item."
         )
-        
+
+        if first_item.value is None:
+            first_item.value = 0
+
         # { ",", enum_item }
         items = [first_item]
+        seen_names: set[str] = {first_item.name}
+        seen_values: set[int] = {first_item.value}
+        last_value = first_item.value
 
-        items.extend(self._parse_comma_separated(
-            self._try_parse_enum_item, 
-            "Expected enum item after ','."
-        ))
+        while self._match_token(TokenType.COMMA):
+            item = self._try_parse_enum_item()
+            
+            if not item:
+                self._report_error("Expected enum item after ','.")
+            
+            if item.value is None:
+                item.value = last_value + 1
+            
+            if item.name in seen_names:
+                self._report_error(f"Duplicate item name '{item.name}' in enum '{name}'.")
+            seen_names.add(item.name)
 
-        # '}'
+            if item.value in seen_values:
+                self._report_error(f"Duplicate item value {item.value} in enum '{name}' (item '{item.name}').")
+            seen_values.add(item.value)
+
+            last_value = item.value
+            items.append(item)
+
         self._require_token(TokenType.RBRACE, "Expected '}' at the end of enum definition.")
 
         return EnumDeclaration(
@@ -212,7 +232,7 @@ class Parser:
             name=item_name,
             value=item_value
         )
-
+    
     def _try_parse_function_def(self) -> FunctionDeclaration | None:
         """function_def = identifier, "(", [ parameters ], ")", [ identifier ], block ;"""
         if self._current_token.type != TokenType.IDENTIFIER:
@@ -767,7 +787,7 @@ class Parser:
         """ identifier, [ "(", [ arguments ], ")" ] """
         if self._current_token.type != TokenType.IDENTIFIER:
             return None
-            
+
         start_pos = self._get_pos()
         name = self._current_token.value
         self.next_token()
