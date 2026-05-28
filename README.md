@@ -98,7 +98,7 @@ Język operuje na 9 podstawowych typach danych:
 
 9. **Typy Wyliczeniowe**
    * Język pozwala na definiowanie własnych, nazwanych typów wyliczeniowych za pomocą składni klamrowej poprzedzonej słowem kluczowym `enum`. Typy te mogą być deklarowane **wyłącznie globalnie**.
-   * Konstruktor automatycznie i niejawnie przypisuje wartościom kolejne liczby całkowite (indeksowane od `0`). Programista może jednak **jawnie nadpisać wartość liczbową** dla wybranego literału za pomocą operatora przypisania. Kolejne literały będą kontynuować inkrementację od ostatniej podanej wartości.
+   * Literałom wyliczeniowym automatycznie i niejawnie przypisywane są kolejne liczby całkowite (indeksowane od `0`). Programista może jednak **jawnie nadpisać wartość liczbową** dla wybranego literału za pomocą operatora przypisania. Kolejne literały będą kontynuować inkrementację od ostatniej podanej wartości.
    
    *Przykład:*
      ```
@@ -391,36 +391,32 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 
 #### 5.3. Metody obiektu Fileset
 
-Metody filtrujące i sortujące zawsze zwracają nowy obiekt `Fileset`, nie modyfikując oryginalnego zbioru w pamięci.
-
-Wyrażenia przekazywane do tych metod są wykonywane iteracyjnie. W trakcie ewaluacji, właściwości obecnie przetwarzanego obiektu (np. `size`, `name`, `ext`) są automatycznie wstrzykiwane do lokalnego kontekstu jako zmienne. Dodatkowo, język udostępnia specjalny symbol `$` stanowiący referencję do samego, aktualnie przetwarzanego obiektu.
-
-Jeśli w zewnętrznym bloku kodu istnieje już zmienna o nazwie pokrywającej się z właściwością elementu `Fileset` (np. `size`), to wewnątrz wyrażenia strumieniowego (np. `.where()`) zmienna zewnętrzna zostanie tymczasowo zasłonięta przez właściwość przetwarzanego obiektu. Użycie identyfikatora `size` odwoła się wówczas do rozmiaru pliku. Aby wewnątrz wyrażenia odnieść się do wartości zewnętrznej, musi ona posiadać unikalną nazwę.
+Metody filtrujące i sortujące zawsze zwracają nowy obiekt `Fileset`, nie modyfikując oryginalnego zbioru w pamięci. Niektóre z poniższych metod przyjmują jako argument `dollar_expression`, które jest rozumiane jako wyrażenie z użyciem specjalnego symbolu `$` stanowiącego referencję do aktualnie przetwarzanego obiektu. Symbol ten pozwala na wykonanie funkcji na obiekcie, np. `print($)`, odwołanie się do jego właściwości, np. `$.size`, `$.name` czy `$.ext`, a także na wykonanie metody operacyjnej z udziałem przetwarzanego obiektu, np. `$.move_to("/dir")`. Metody przyjmujące `dollar_expression` jako argument wykonują podane przez użytkownika wyrażenie iteracyjnie na każdym kolejnym elemencie oraz na podstawie uzyskanych rezultatów dokonują filtrowania/sortowania.
 
 **Metody filtrujące:**
 * `.filter_dirs()` -> Zwraca zbiór zawierający wyłącznie obiekty typu `Directory`.
 * `.filter_files()` -> Zwraca zbiór zawierający wyłącznie obiekty typu `File`.
-* `.where(expression)` -> Zwraca zbiór obiektów spełniających podany warunek logiczny.
-  * *Przykład:* `movies = movies.filter_files().where(size > 50000);`
-  * *Przykład:* `pdfs = documents.where(ext == ".pdf");`
+* `.where(dollar_expression)` -> Zwraca zbiór obiektów spełniających podany warunek logiczny.
+  * *Przykład:* `movies = movies.filter_files().where($.size > 50000);`
+  * *Przykład:* `pdfs = documents.where($.ext == ".pdf");`
 
 **Metody sortujące:**
-* `.order_by(expression)` -> Zwraca zbiór uporządkowany rosnąco według wyniku ewaluacji wyrażenia. Wyrażenie to musi ewaluować do typu `int`, `float` lub `string`. Próba sortowania po typie logicznym (np. `.order_by(size > 10)`) lub typach złożonych zostanie zablokowana przez interpreter i wygeneruje **błąd semantyczny**.
-  * *Przykład:* `ascending = movies.order_by(size);`
-* `.order_descending(expression)` -> Zwraca zbiór uporządkowany malejąco. Analogicznie obowiązują te same reguły zgodności typów wyrażenia, co w przypadku metody `order_by`.
-  * *Przykład:* `descending = movies.order_descending(size);`
+* `.order_ascending(dollar_expression)` -> Zwraca zbiór uporządkowany rosnąco według wyniku ewaluacji wyrażenia. Wyrażenie to musi ewaluować do typu `int`, `float` lub `string`. Próba sortowania po typie logicznym (np. `.order_ascending($.size > 10)`) lub typach złożonych zostanie zablokowana przez interpreter i wygeneruje **błąd semantyczny**.
+  * *Przykład:* `ascending = movies.order_ascending($.size);`
+* `.order_descending(dollar_expression)` -> Zwraca zbiór uporządkowany malejąco. Analogicznie obowiązują te same reguły zgodności typów wyrażenia, co w przypadku metody `order_ascending`.
+  * *Przykład:* `descending = movies.order_descending($.size);`
 
 **Metody selekcji i iteracji:**
-* `.first()` -> zwraca pojedynczy obiekt (`File` lub `Directory`), który znajduje się na pierwszej pozycji. Jeśli zbiór jest pusty, interpreter generuje błąd czasu wykonania `ValueError`.
-  * *Przykład:* `biggest = movies.order_descending(size).first();`
+* `.first()` -> Zwraca pojedynczy obiekt (`File` lub `Directory`), który znajduje się na pierwszej pozycji. Jeśli zbiór jest pusty, interpreter generuje błąd czasu wykonania `ValueError`.
+  * *Przykład:* `biggest = movies.order_descending($.size).first();`
 * `.last()` -> Działa analogicznie do `.first()`, ale zwraca ostatni element ze zbioru. Jeżeli zbiór jest pusty, interpreter generuje błąd czasu wykonania `ValueError`. 
 * `.take_first(int count)` -> Zwraca nowy obiekt `Fileset` zawierający maksymalnie `count` pierwszych elementów ze zbioru. Jeśli zbiór posiada mniej elementów niż żądana liczba, zwraca wszystkie dostępne.
-  * *Przykład:* `top_10 = movies.order_descending(size).take_first(10);`
+  * *Przykład:* `top_10 = movies.order_descending($.size).take_first(10);`
 * `.take_last(int count)` -> Działa analogicznie do `.take_first()` - zwraca nowy obiekt `Fileset` zawierający co najwyżej `count` ostatnich elementów ze zbioru.
-* `.each(expression)` -> Wykonuje podane wyrażenie dla każdego elementu w zbiorze. Metoda ta nie zwraca wartości. 
+* `.each(dollar_expression)` -> Wykonuje podane wyrażenie dla każdego elementu w zbiorze. Metoda ta nie zwraca wartości. 
   * *Przykłady:* 
-  `scripts.filter_files().where(size < 10).each($.move_to("/archive"));`
-  `scripts.filter_files().where(size > 200).each(print($));`
+  `scripts.filter_files().where($.size < 10).each($.move_to("/archive"));`
+  `scripts.filter_files().where($.size > 200).each(print($));`
   
 **Metody operacyjne:**
 * `.copy_to(string destination_path)` -> Kopiuje wszystkie obiekty ze zbioru do folderu wskazanego w `destination_path`. 
@@ -442,7 +438,6 @@ Wywołanie poniższych metod operacyjnych (np. `.create()`, `.delete()`) wymusza
 * `.up()` -> Zwraca nowy obiekt `Directory` reprezentujący fizyczny katalog nadrzędny. Wywołanie tej metody na logicznym katalogu głównym systemu plików (np. `/`) z racji braku rodzica powoduje natychmiastowe zgłoszenie błędu czasu wykonania `ValueError`.
 * `.down(string child_name)` -> Zwraca nowy obiekt `Directory` reprezentujący podkatalog o podanej nazwie wewnątrz bieżącego katalogu.
     * Argument `child_name` musi być samą nazwą folderu. Jeśli zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd czasu wykonania `ValueError`.
-    * Obowiązują tu te same zasady co w głównym konstruktorze: nowy obiekt może wskazywać na nieistniejący fizycznie katalog, ale jeśli byt pod nową ścieżką istnieje i jest plikiem, interpreter zgłosi błąd czasu wykonania `IOError`.
 
 **Metody wspólne dla `File` oraz `Directory`:**
 * `.exists()` -> aktywnie odpytuje system operacyjny, czy fizyczny plik lub katalog znajdujący się pod zapisaną ścieżką istnieje na dysku w momencie wywołania tej metody. Zwraca `true`, jeśli istnieje, lub `false`, jeśli nie istnieje.
@@ -455,6 +450,7 @@ Wywołanie poniższych metod operacyjnych (np. `.create()`, `.delete()`) wymusza
 * `.rename(string new_name)` -> Zmienia nazwę pliku lub katalogu na nową nazwę `new_name` (przyjmuje wyłącznie nową nazwę bazową z rozszerzeniem, bez ścieżki nadrzędnej). 
     * Jeśli `new_name` zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd czasu wykonania `ValueError`.
     * W celu ochrony przed przypadkową utratą danych, jeśli w danym katalogu istnieje już fizyczny plik lub folder o nazwie `new_name`, interpreter przerywa operację i zgłasza błąd czasu wykonania `IOError`.
+    * Jeżeli plik/katalog nie istnieje, operacja wygeneruje błąd czasu wykonania `IOError`.
 * `.delete(bool permanent = false)` -> domyślnie przenosi element do kosza. Flaga `permanent == true` usuwa dane trwale. W przypadku obiektu `Directory` operacja usuwania zawsze jest rekurencyjna (katalog usuwany jest wraz z całą swoją zawartością).
 
 **Uwaga o typach zwrotnych:** Metoda `.exists()` zwraca typ `bool`, a metody `.up()` oraz `.down()` zwracają nowy obiekt typu `Directory`. Pozostałe metody wspólne (`.create()`, `.copy_to()`, `.move_to()`, `.rename()`, `.delete()`) wykonują wyłącznie akcje na dysku i **nie zwracają żadnej wartości**. Próba przypisania ich wyniku do zmiennej (np. `resource = file.create();`) zostanie zablokowana przez interpreter i wygeneruje **błąd semantyczny**.
@@ -735,7 +731,7 @@ Język standaryzuje błędy czasu wykonania za pomocą 6 wbudowanych literałów
 | :--- | :---: | :--- |
 | `ValueError` | **`1`** | Błędy logiczne w argumentach: nieudane rzutowanie typu (np. `"abc" as int`), niedozwolone znaki w nazwie pliku (np. w metodzie `.rename()`), przekazanie ujemnej liczby do metody `.take_first()` lub wywołanie metody `.first()` na pustym zbiorze `Fileset`. |
 | `PermissionError` | **`2`** | Próba modyfikacji, usunięcia lub odczytu pliku/katalogu bez odpowiednich uprawnień systemu operacyjnego. |
-| `IOError` | **`3`** | Błędy interakcji z dyskiem: fizyczny brak podanej ścieżki, blokada pliku przez inny proces, modyfikacja dysku przez zewnętrzny proces w trakcie działania skryptu lub konflikt typów na dysku (np. użycie konstruktora `Directory()` na ścieżce będącej plikiem). |
+| `IOError` | **`3`** | Błędy interakcji z dyskiem: fizyczny brak podanej ścieżki, blokada pliku przez inny proces, modyfikacja dysku przez zewnętrzny proces w trakcie działania skryptu. |
 | `LimitExceeded` | **`4`** | Osiągnięcie maksymalnej głębokości rekurencji (domyślnie 1000) przy przechodzeniu po drzewie obiektów lub głębokich strukturach katalogów. |
 | `ArithmeticError` | **`5`** | Przepełnienie zakresu zmiennej (Overflow) lub matematyczna próba dzielenia przez zero. |
 | `UnknownError` | **`99`** | Pozostałe, niesklasyfikowane błędy. |
