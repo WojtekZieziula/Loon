@@ -5,7 +5,6 @@ from unittest.mock import patch
 from lexer.stream_reader import StreamReader
 from lexer.lexer import Lexer
 from parser.parser import Parser
-from parser.error_handler import ErrorHandler
 from interpreter.interpreter import InterpreterVisitor
 
 class BaseLoonTest(unittest.TestCase):
@@ -18,8 +17,7 @@ class BaseLoonTest(unittest.TestCase):
         stream = io.StringIO(code)
         reader = StreamReader(stream)
         lexer = Lexer(reader)
-        error_handler = ErrorHandler()
-        parser = Parser(lexer, error_handler)
+        parser = Parser(lexer)
         
         program = parser.parse_program()
         interpreter = InterpreterVisitor(entry_function_name="main")
