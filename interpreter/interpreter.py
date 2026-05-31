@@ -281,13 +281,17 @@ class InterpreterVisitor(Visitor):
 
     def visit_WhileStatement(self, node) -> None:
         context = self.environment.get_call_context()
-        while self._implicit_bool(node.condition.accept(self), node.position):
-            node.body.accept(self)
-            signal = self._check_loop_flags(context)
-            if signal == _LoopSignal.BREAK:
-                break
-            if signal == _LoopSignal.CONTINUE:
-                continue
+        context.loop_depth += 1
+        try:
+            while self._implicit_bool(node.condition.accept(self), node.position):
+                node.body.accept(self)
+                signal = self._check_loop_flags(context)
+                if signal == _LoopSignal.BREAK:
+                    break
+                if signal == _LoopSignal.CONTINUE:
+                    continue
+        finally:
+            context.loop_depth -= 1
 
     def visit_ForeachStatement(self, node) -> None:
         collection = node.collection.accept(self)
@@ -301,16 +305,19 @@ class InterpreterVisitor(Visitor):
                 node.position,
             )
 
-        for element in collection:
-            context.add_local_variable(node.iterator_name, element)
-            node.body.accept(self)
-            signal = self._check_loop_flags(context)
-            if signal == _LoopSignal.BREAK:
-                break
-            if signal == _LoopSignal.CONTINUE:
-                continue
-
-        context.remove_variable(node.iterator_name)
+        context.loop_depth += 1
+        try:
+            for element in collection:
+                context.add_local_variable(node.iterator_name, element)
+                node.body.accept(self)
+                signal = self._check_loop_flags(context)
+                if signal == _LoopSignal.BREAK:
+                    break
+                if signal == _LoopSignal.CONTINUE:
+                    continue
+        finally:
+            context.loop_depth -= 1
+            context.remove_variable(node.iterator_name)
 
     def _check_loop_flags(self, context: CallContext) -> _LoopSignal:
         if context.should_return:
@@ -322,6 +329,59 @@ class InterpreterVisitor(Visitor):
             context.should_continue = False
             return _LoopSignal.CONTINUE
         return _LoopSignal.PROCEED
+
+    def visit_BreakStatement(self, node) -> None:
+        context = self.environment.get_call_context()
+        if context.loop_depth == 0:
+            raise SemanticError("'break' statement must be inside a loop.", node.position)
+        context.should_break = True
+
+    def visit_ContinueStatement(self, node) -> None:
+        context = self.environment.get_call_context()
+        if context.loop_depth == 0:
+            raise SemanticError("'continue' statement must be inside a loop.", node.position)
+        context.should_continue = True
+
+    def visit_ReturnStatement(self, node) -> None:
+        context = self.environment.get_call_context()
+
+        if node.expression is not None:
+            value = node.expression.accept(self)
+            if context.return_type is None:
+                raise SemanticError("Cannot return a value from a void function.", node.position)
+            self._require_type(context.return_type, value, node.position)
+            context.return_value = value
+        elif context.return_type is not None:
+            raise SemanticError(
+                f"Missing return value: expected '{context.return_type}'.", node.position
+            )
+
+        context.should_return = True
+
+    def visit_TryCatchStatement(self, node) -> None:
+        try:
+            node.try_block.accept(self)
+        except LoonRuntimeError as e:
+            context = self.environment.get_call_context()
+
+            for catch_block in node.catch_blocks:
+                context.add_local_variable(catch_block.error_name, e.loon_error)
+                if catch_block.accept(self):
+                    return
+
+            raise
+
+    def visit_CatchBlock(self, node) -> bool:
+        context = self.environment.get_call_context()
+        loon_error = context.get_variable(node.error_name)
+
+        if node.error_alias is not None and loon_error.code.item_name != node.error_alias:
+            context.remove_variable(node.error_name)
+            return False
+
+        node.body.accept(self)
+        context.remove_variable(node.error_name)
+        return True
 
     def _evaluate_compound_assignment(self, node, op_fn: callable) -> Any:
         if not isinstance(node.left, IdentifierExpression):
@@ -384,58 +444,6 @@ class InterpreterVisitor(Visitor):
                 pos,
             )
         return op(left, right)
-
-    def visit_CatchBlock(self, node) -> bool:
-        context = self.environment.get_call_context()
-        loon_error = context.get_variable(node.error_name)
-
-        if node.error_alias is not None and loon_error.code.item_name != node.error_alias:
-            context.remove_variable(node.error_name)
-            return False
-
-        node.body.accept(self)
-        context.remove_variable(node.error_name)
-        return True
-
-    def visit_TryCatchStatement(self, node) -> None:
-        try:
-            node.try_block.accept(self)
-        except LoonRuntimeError as e:
-            context = self.environment.get_call_context()
-
-            for catch_block in node.catch_blocks:
-                context.add_local_variable(catch_block.error_name, e.loon_error)
-                if catch_block.accept(self):
-                    return
-
-            raise
-
-    def visit_ReturnStatement(self, node) -> None:
-        # sprawdzamy czy funkcja zwrocila odpowiednia wartosc
-        # tutaj musimy sie upewnic czy nie nastapila sytuacja, ze funkcja ma zwracac typ, np. INT, a nie bylo w ogole returna
-        # to ze ktos zwraca nie ten typ ktory byl zadeklarowany w funkcji to sprawdzimy odwiedzajac returna (bo w callcontexcie mamy zapamietany typ zwracany)
-
-        context = self.environment.get_call_context()
-
-        if node.expression is not None:
-            value = node.expression.accept(self)
-            if context.return_type is None:
-                raise SemanticError("Cannot return a value from a void function.", node.position)
-            self._require_type(context.return_type, value, context.call_position)
-            context.return_value = value
-        else:
-            if context.return_type is not None:
-                raise SemanticError(
-                    f"Missing return value: expected '{context.return_type}'.", node.position
-                )
-
-        context.should_return = True
-
-    def visit_BreakStatement(self, node) -> None:
-        self.environment.get_call_context().should_break = True
-
-    def visit_ContinueStatement(self, node) -> None:
-        self.environment.get_call_context().should_continue = True
 
     def visit_ExpressionStatement(self, node) -> None:
         node.expression.accept(self)
