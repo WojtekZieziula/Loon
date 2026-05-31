@@ -1,4 +1,5 @@
 from typing import Any, Tuple, List
+from enum import Enum, auto
 
 from parser.visitor import Visitor
 from parser.syntax_tree import BuiltInType, Position, FunctionDeclaration, IdentifierExpression
@@ -52,6 +53,11 @@ _CAST_TABLE: dict[tuple, callable] = {
     (LoonDirectory, BuiltInType.BOOL):       lambda v: v.path_obj.is_dir(),
     (LoonFileset,   BuiltInType.BOOL):       lambda v: v.count > 0,
 }
+
+class _LoopSignal(Enum):
+    PROCEED  = auto()
+    BREAK    = auto()
+    CONTINUE = auto()
 
 
 _ARITHMETIC_NEGATION_OPS: dict[type, callable] = {
@@ -235,10 +241,16 @@ class InterpreterVisitor(Visitor):
 
     def visit_Block(self, node) -> None:
         context = self.environment.get_call_context()
+        vars_before = context.get_variable_names()
         for stmt in node.statements:
             stmt.accept(self)
             if context.should_return or context.should_break or context.should_continue:
                 break
+        self._cleanup_scope(context, vars_before)
+
+    def _cleanup_scope(self, context: CallContext, vars_before: set) -> None:
+        for var in (context.get_variable_names() - vars_before):
+            context.remove_variable(var)
 
     def visit_IfStatement(self, node) -> None:
         if self._implicit_bool(node.condition.accept(self), node.position):
@@ -271,14 +283,45 @@ class InterpreterVisitor(Visitor):
         context = self.environment.get_call_context()
         while self._implicit_bool(node.condition.accept(self), node.position):
             node.body.accept(self)
-            if context.should_return:
+            signal = self._check_loop_flags(context)
+            if signal == _LoopSignal.BREAK:
                 break
-            if context.should_break:
-                context.should_break = False
-                break
-            if context.should_continue:
-                context.should_continue = False
+            if signal == _LoopSignal.CONTINUE:
                 continue
+
+    def visit_ForeachStatement(self, node) -> None:
+        collection = node.collection.accept(self)
+        self._require_type(BuiltInType.FILESET, collection, node.position)
+
+        context = self.environment.get_call_context()
+
+        if context.has_variable(node.iterator_name):
+            raise SemanticError(
+                f"Iterator '{node.iterator_name}' shadows an existing variable.",
+                node.position,
+            )
+
+        for element in collection:
+            context.add_local_variable(node.iterator_name, element)
+            node.body.accept(self)
+            signal = self._check_loop_flags(context)
+            if signal == _LoopSignal.BREAK:
+                break
+            if signal == _LoopSignal.CONTINUE:
+                continue
+
+        context.remove_variable(node.iterator_name)
+
+    def _check_loop_flags(self, context: CallContext) -> _LoopSignal:
+        if context.should_return:
+            return _LoopSignal.BREAK
+        if context.should_break:
+            context.should_break = False
+            return _LoopSignal.BREAK
+        if context.should_continue:
+            context.should_continue = False
+            return _LoopSignal.CONTINUE
+        return _LoopSignal.PROCEED
 
     def _evaluate_compound_assignment(self, node, op_fn: callable) -> Any:
         if not isinstance(node.left, IdentifierExpression):
@@ -353,40 +396,6 @@ class InterpreterVisitor(Visitor):
         node.body.accept(self)
         context.remove_variable(node.error_name)
         return True
-
-    def visit_ForeachStatement(self, node) -> None:
-        collection = node.collection.accept(self)
-
-        if not isinstance(collection, LoonFileset):
-            raise SemanticError(
-                f"'foreach' requires a 'Fileset', got '{type(collection).__name__}'.",
-                node.position,
-            )
-
-        context = self.environment.get_call_context()
-
-        if context.has_variable(node.iterator_name):
-            raise SemanticError(
-                f"Iterator '{node.iterator_name}' shadows an existing variable.",
-                node.position,
-            )
-
-        vars_before = context.get_variable_names()
-
-        for element in collection._get_elements_sorted():
-            context.add_local_variable(node.iterator_name, element)
-            node.body.accept(self)
-            if context.should_return:
-                break
-            if context.should_break:
-                context.should_break = False
-                break
-            if context.should_continue:
-                context.should_continue = False
-                continue
-
-        for var in (context.get_variable_names() - vars_before):
-            context.remove_variable(var)
 
     def visit_TryCatchStatement(self, node) -> None:
         try:
@@ -559,6 +568,10 @@ class InterpreterVisitor(Visitor):
         raise SemanticError(f"Reference to an undeclared variable: '{node.name}'.", node.position)
 
     def visit_FunctionCallExpression(self, node) -> Any:
+        # prowadzacy mowil ze wizytacja function calla ma miec nastepujacy przebieg:
+        # zobaczenie czy my w ogole mamy taka funkcje, jesli tak to jest cool i mozemy ja wywolywac (tutaj moj domysl: jesli nie, to rzucamy exception)
+        # wykonujemy ewaluacje wszystkich argumentów i zbieramy je do jakiejs kolekcji
+        # tworzymy nowy callcontext dla funkcji wywolywanej, tam umieszczamy wszelkie dane na temat wywolywanej funkcji (łącznie z jej pozycja wywołania!)
         target = self.environment.get(node.function_name)
         if target is None:
             raise SemanticError(f"Function '{node.function_name}' is not defined.", node.position)
