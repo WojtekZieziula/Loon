@@ -17,16 +17,6 @@ _CLI_CONVERTERS: dict[BuiltInType, callable] = {
     BuiltInType.BOOL:   lambda v: v == "true",
 }
 
-_TYPE_PREDICATES: dict[BuiltInType, callable] = {
-    BuiltInType.INT:       lambda v: type(v) is int,
-    BuiltInType.FLOAT:     lambda v: type(v) is float,
-    BuiltInType.BOOL:      lambda v: type(v) is bool,
-    BuiltInType.STRING:    lambda v: type(v) is str,
-    BuiltInType.FILE:      lambda v: type(v) is LoonFile,
-    BuiltInType.DIRECTORY: lambda v: type(v) is LoonDirectory,
-    BuiltInType.FILESET:   lambda v: type(v) is LoonFileset,
-}
-
 _TYPE_NAMES: dict = {t: t.name.lower() for t in BuiltInType}
 
 _CAST_TABLE: dict[tuple, callable] = {
@@ -59,6 +49,17 @@ class _LoopSignal(Enum):
     BREAK    = auto()
     CONTINUE = auto()
 
+_PYTHON_TO_BUILTIN: dict[type, BuiltInType] = {
+    int:          BuiltInType.INT,
+    float:        BuiltInType.FLOAT,
+    bool:         BuiltInType.BOOL,
+    str:          BuiltInType.STRING,
+    LoonFile:     BuiltInType.FILE,
+    LoonDirectory: BuiltInType.DIRECTORY,
+    LoonFileset:  BuiltInType.FILESET,
+}
+
+# ======================================================================
 
 _ARITHMETIC_NEGATION_OPS: dict[type, callable] = {
     int:   lambda v: -v,
@@ -76,42 +77,50 @@ _EQUALITY_TABLE: dict[tuple, callable] = {
     (LoonFileset,   LoonFileset):   lambda l, r: l == r,
 }
 
-_ORDERING_TABLE: dict[tuple, callable] = {
-    (int,   int):   lambda l, r, op: op(l, r),
-    (float, float): lambda l, r, op: op(l, r),
-    (int,   float): lambda l, r, op: op(float(l), r),
-    (float, int):   lambda l, r, op: op(l, float(r)),
+_ADDITION_TABLE: dict[tuple, callable] = {
+    (BuiltInType.STRING,  BuiltInType.STRING):    lambda l, r: l + r,
+    (BuiltInType.INT,     BuiltInType.INT):        lambda l, r: l + r,
+    (BuiltInType.FLOAT,   BuiltInType.FLOAT):      lambda l, r: l + r,
+    (BuiltInType.INT,     BuiltInType.FLOAT):      lambda l, r: float(l) + r,
+    (BuiltInType.FLOAT,   BuiltInType.INT):        lambda l, r: l + float(r),
+    (BuiltInType.FILESET, BuiltInType.FILESET):    lambda l, r: l + r,
+    (BuiltInType.FILESET, BuiltInType.FILE):       lambda l, r: l + r,
+    (BuiltInType.FILESET, BuiltInType.DIRECTORY):  lambda l, r: l + r,
 }
 
-_ARITHMETIC_TABLE: dict[tuple, callable] = {
-    (int,   int):   lambda l, r, op: op(l, r),
-    (float, float): lambda l, r, op: op(l, r),
-    (int,   float): lambda l, r, op: op(float(l), r),
-    (float, int):   lambda l, r, op: op(l, float(r)),
+_SUBTRACTION_TABLE: dict[tuple, callable] = {
+    (BuiltInType.INT,     BuiltInType.INT):        lambda l, r: l - r,
+    (BuiltInType.FLOAT,   BuiltInType.FLOAT):      lambda l, r: l - r,
+    (BuiltInType.INT,     BuiltInType.FLOAT):      lambda l, r: float(l) - r,
+    (BuiltInType.FLOAT,   BuiltInType.INT):        lambda l, r: l - float(r),
+    (BuiltInType.FILESET, BuiltInType.FILESET):    lambda l, r: l - r,
+    (BuiltInType.FILESET, BuiltInType.FILE):       lambda l, r: l - r,
+    (BuiltInType.FILESET, BuiltInType.DIRECTORY):  lambda l, r: l - r,
+}
+
+_NUMERIC_PROMOTION_TABLE: dict[tuple, callable] = {
+    (BuiltInType.INT,   BuiltInType.INT):   lambda l, r: (l, r),
+    (BuiltInType.FLOAT, BuiltInType.FLOAT): lambda l, r: (l, r),
+    (BuiltInType.INT,   BuiltInType.FLOAT): lambda l, r: (float(l), r),
+    (BuiltInType.FLOAT, BuiltInType.INT):   lambda l, r: (l, float(r)),
 }
 
 _DIVISION_TABLE: dict[tuple, callable] = {
-    (int,   int):   lambda l, r: int(l / r),
-    (float, float): lambda l, r: l / r,
-    (int,   float): lambda l, r: float(l) / r,
-    (float, int):   lambda l, r: l / float(r),
+    (BuiltInType.INT,   BuiltInType.INT):   lambda l, r: int(l / r),
+    (BuiltInType.FLOAT, BuiltInType.FLOAT): lambda l, r: l / r,
+    (BuiltInType.INT,   BuiltInType.FLOAT): lambda l, r: float(l) / r,
+    (BuiltInType.FLOAT, BuiltInType.INT):   lambda l, r: l / float(r),
 }
 
-_IS_TYPE_MAP: dict[BuiltInType, type] = {
-    BuiltInType.INT:    int,
-    BuiltInType.FLOAT:  float,
-    BuiltInType.BOOL:   bool,
-    BuiltInType.STRING: str,
-    BuiltInType.FILE:      LoonFile,
-    BuiltInType.DIRECTORY: LoonDirectory,
-    BuiltInType.FILESET:   LoonFileset,
-}
+
+# ===================================================================
 
 class InterpreterVisitor(Visitor):
     def __init__(self, entry_function_name: str = "main", entry_args: list[str] = None):
         self.entry_function_name = entry_function_name
         self.entry_args = entry_args or []
         self.environment = Environment()
+        self._caught_error = None
         
     def visit_BuiltInTypeNode(self, node) -> BuiltInType:
         return node.type
@@ -221,10 +230,12 @@ class InterpreterVisitor(Visitor):
             )
 
     def _matches_type(self, value: Any, expected_type: Any) -> bool:
-        predicate = _TYPE_PREDICATES.get(expected_type)
-        if predicate is not None:
-            return predicate(value)
-        return isinstance(value, LoonEnumItem) and value.type_name == expected_type
+        return self._type_of(value) == expected_type
+
+    def _type_of(self, value: Any) -> Any:
+        if isinstance(value, LoonEnumItem):
+            return value.type_name
+        return _PYTHON_TO_BUILTIN.get(type(value))
 
     def visit_BuiltInFunctionNode(self, node: BuiltInFunctionNode) -> Any:
         fun_context = self.environment.get_call_context()
@@ -362,70 +373,115 @@ class InterpreterVisitor(Visitor):
         try:
             node.try_block.accept(self)
         except LoonRuntimeError as e:
-            context = self.environment.get_call_context()
-
+            self._caught_error = e.loon_error
             for catch_block in node.catch_blocks:
-                context.add_local_variable(catch_block.error_name, e.loon_error)
                 if catch_block.accept(self):
                     return
-
             raise
 
     def visit_CatchBlock(self, node) -> bool:
-        context = self.environment.get_call_context()
-        loon_error = context.get_variable(node.error_name)
-
+        loon_error = self._caught_error
         if node.error_alias is not None and loon_error.code.item_name != node.error_alias:
-            context.remove_variable(node.error_name)
             return False
-
-        node.body.accept(self)
-        context.remove_variable(node.error_name)
+        context = self.environment.get_call_context()
+        context.add_local_variable(node.error_name, loon_error)
+        try:
+            node.body.accept(self)
+        finally:
+            context.remove_variable(node.error_name)
         return True
 
-    def _evaluate_compound_assignment(self, node, op_fn: callable) -> Any:
+    def visit_ExpressionStatement(self, node) -> None:
+        node.expression.accept(self)
+
+    def visit_AssignmentExpression(self, node) -> Any:
         if not isinstance(node.left, IdentifierExpression):
             raise SemanticError("L-Value violation: left side must be a variable.", node.position)
-        current = node.left.accept(self)
-        right = node.right.accept(self)
-        result = op_fn(current, right, node.position)
-        self.environment.get_call_context().add_local_variable(node.left.name, result)
-        return result
 
-    def _add(self, left: Any, right: Any, pos: Position) -> Any:
-        if type(left) is str and type(right) is str:
-            return left + right
-        return self._evaluate_arithmetic(left, right, lambda l, r: l + r, pos)
+        value = node.right.accept(self)
+        context = self.environment.get_call_context()
 
-    def _safe_divide(self, left: Any, right: Any, pos: Position) -> Any:
-        op = _DIVISION_TABLE.get((type(left), type(right)))
+        if context.has_variable(node.left.name):
+            self._require_type(self._type_of(context.get_variable(node.left.name)), value, node.position)
+
+        context.add_local_variable(node.left.name, value)
+        return value
+
+    def visit_AdditionExpression(self, node) -> Any:
+        left, right = node.left.accept(self), node.right.accept(self)
+        op = _ADDITION_TABLE.get((self._type_of(left), self._type_of(right)))
         if op is None:
             raise SemanticError(
-                f"Cannot apply '/' to types '{type(left).__name__}' and '{type(right).__name__}'.",
-                pos,
+                f"Cannot apply '+' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position
             )
-        try:
-            return op(left, right)
-        except ZeroDivisionError:
-            raise SemanticError("Division by zero.", pos)
+        return op(left, right)
 
-    def _evaluate_arithmetic(self, left: Any, right: Any, op: callable, pos: Position) -> Any:
-        handler = _ARITHMETIC_TABLE.get((type(left), type(right)))
-        if handler is None:
+    def visit_SubtractionExpression(self, node) -> Any:
+        left, right = node.left.accept(self), node.right.accept(self)
+        op = _SUBTRACTION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if op is None:
             raise SemanticError(
-                f"Cannot apply arithmetic operator to types '{type(left).__name__}' and '{type(right).__name__}'.",
-                pos,
+                f"Cannot apply '-' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position
             )
-        return handler(left, right, op)
+        return op(left, right)
 
-    def _evaluate_comparison(self, left: Any, right: Any, op: callable, pos: Position) -> bool:
-        handler = _ORDERING_TABLE.get((type(left), type(right)))
-        if handler is None:
+    def visit_MultiplicationExpression(self, node) -> Any:
+        left, right = node.left.accept(self), node.right.accept(self)
+        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if promote is None:
             raise SemanticError(
-                f"Cannot apply ordering operator to types '{type(left).__name__}' and '{type(right).__name__}'.",
-                pos,
+                f"Cannot apply '*' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position
             )
-        return handler(left, right, op)
+        left, right = promote(left, right)
+        return left * right
+
+    def visit_DivisionExpression(self, node) -> Any:
+        left, right = node.left.accept(self), node.right.accept(self)
+        op = _DIVISION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if op is None:
+            raise SemanticError(
+                f"Cannot apply '/' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position
+            )
+        if right == 0:
+            raise SemanticError("Division by zero.", node.position)
+        return op(left, right)
+
+    def visit_LessThanExpression(self, node) -> bool:
+        left, right = node.left.accept(self), node.right.accept(self)
+        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if promote is None:
+            raise SemanticError(f"Cannot apply '<' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
+        left, right = promote(left, right)
+        return left < right
+
+    def visit_LessThanOrEqualExpression(self, node) -> bool:
+        left, right = node.left.accept(self), node.right.accept(self)
+        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if promote is None:
+            raise SemanticError(f"Cannot apply '<=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
+        left, right = promote(left, right)
+        return left <= right
+
+    def visit_GreaterThanExpression(self, node) -> bool:
+        left, right = node.left.accept(self), node.right.accept(self)
+        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if promote is None:
+            raise SemanticError(f"Cannot apply '>' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
+        left, right = promote(left, right)
+        return left > right
+
+    def visit_GreaterThanOrEqualExpression(self, node) -> bool:
+        left, right = node.left.accept(self), node.right.accept(self)
+        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if promote is None:
+            raise SemanticError(f"Cannot apply '>=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
+        left, right = promote(left, right)
+        return left >= right
+
+
+
+
+
 
     def _evaluate_equality(self, left: Any, right: Any, pos: Position) -> bool:
         # to wyglada dziwnie i trzeba zmienic
@@ -445,28 +501,44 @@ class InterpreterVisitor(Visitor):
             )
         return op(left, right)
 
-    def visit_ExpressionStatement(self, node) -> None:
-        node.expression.accept(self)
-
-    def visit_AssignmentExpression(self, node) -> Any:
+    def _compound_assign(self, node, result: Any) -> Any:
         if not isinstance(node.left, IdentifierExpression):
             raise SemanticError("L-Value violation: left side must be a variable.", node.position)
-
-        value = node.right.accept(self)
-        self.environment.get_call_context().add_local_variable(node.left.name, value)
-        return value
+        context = self.environment.get_call_context()
+        self._require_type(self._type_of(context.get_variable(node.left.name)), result, node.position)
+        context.add_local_variable(node.left.name, result)
+        return result
 
     def visit_AddAssignmentExpression(self, node) -> Any:
-        return self._evaluate_compound_assignment(node, lambda l, r, pos: self._add(l, r, pos))
+        left, right = node.left.accept(self), node.right.accept(self)
+        op = _ADDITION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if op is None:
+            raise SemanticError(f"Cannot apply '+=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
+        return self._compound_assign(node, op(left, right))
 
     def visit_SubtractAssignmentExpression(self, node) -> Any:
-        return self._evaluate_compound_assignment(node, lambda l, r, pos: self._evaluate_arithmetic(l, r, lambda a, b: a - b, pos))
+        left, right = node.left.accept(self), node.right.accept(self)
+        op = _SUBTRACTION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if op is None:
+            raise SemanticError(f"Cannot apply '-=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
+        return self._compound_assign(node, op(left, right))
 
     def visit_MultiplyAssignmentExpression(self, node) -> Any:
-        return self._evaluate_compound_assignment(node, lambda l, r, pos: self._evaluate_arithmetic(l, r, lambda a, b: a * b, pos))
+        left, right = node.left.accept(self), node.right.accept(self)
+        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if promote is None:
+            raise SemanticError(f"Cannot apply '*=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
+        left, right = promote(left, right)
+        return self._compound_assign(node, left * right)
 
     def visit_DivideAssignmentExpression(self, node) -> Any:
-        return self._evaluate_compound_assignment(node, lambda l, r, pos: self._safe_divide(l, r, pos))
+        left, right = node.left.accept(self), node.right.accept(self)
+        op = _DIVISION_TABLE.get((self._type_of(left), self._type_of(right)))
+        if op is None:
+            raise SemanticError(f"Cannot apply '/=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
+        if right == 0:
+            raise SemanticError("Division by zero.", node.position)
+        return self._compound_assign(node, op(left, right))
 
     def visit_OrExpression(self, node) -> bool:
         left = self._implicit_bool(node.left.accept(self), node.position)
@@ -484,41 +556,10 @@ class InterpreterVisitor(Visitor):
     def visit_NotEqualsExpression(self, node) -> bool:
         return not self._evaluate_equality(node.left.accept(self), node.right.accept(self), node.position)
 
-    def visit_LessThanExpression(self, node) -> bool:
-        return self._evaluate_comparison(node.left.accept(self), node.right.accept(self), lambda l, r: l < r, node.position)
-
-    def visit_LessThanOrEqualExpression(self, node) -> bool:
-        return self._evaluate_comparison(node.left.accept(self), node.right.accept(self), lambda l, r: l <= r, node.position)
-
-    def visit_GreaterThanExpression(self, node) -> bool:
-        return self._evaluate_comparison(node.left.accept(self), node.right.accept(self), lambda l, r: l > r, node.position)
-
-    def visit_GreaterThanOrEqualExpression(self, node) -> bool:
-        return self._evaluate_comparison(node.left.accept(self), node.right.accept(self), lambda l, r: l >= r, node.position)
-
     def visit_IsExpression(self, node) -> bool:
         val = node.left.accept(self)
         target = node.right.accept(self)
-
-        if isinstance(target, BuiltInType):
-            python_type = _IS_TYPE_MAP.get(target)
-            if python_type is None:
-                raise SemanticError(f"Type '{target}' is not supported by 'is'.", node.position)
-            return isinstance(val, python_type)
-
-        return isinstance(val, LoonEnumItem) and val.type_name == target
-
-    def visit_AdditionExpression(self, node) -> Any:
-        return self._add(node.left.accept(self), node.right.accept(self), node.position)
-
-    def visit_SubtractionExpression(self, node) -> Any:
-        return self._evaluate_arithmetic(node.left.accept(self), node.right.accept(self), lambda l, r: l - r, node.position)
-
-    def visit_MultiplicationExpression(self, node) -> Any:
-        return self._evaluate_arithmetic(node.left.accept(self), node.right.accept(self), lambda l, r: l * r, node.position)
-
-    def visit_DivisionExpression(self, node) -> Any:
-        return self._safe_divide(node.left.accept(self), node.right.accept(self), node.position)
+        return self._matches_type(val, target)
 
     def visit_ArithmeticNegationExpression(self, node) -> Any:
         val = node.operand.accept(self)
