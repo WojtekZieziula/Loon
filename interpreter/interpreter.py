@@ -59,24 +59,6 @@ _PYTHON_TO_BUILTIN: dict[type, BuiltInType] = {
     LoonFileset:  BuiltInType.FILESET,
 }
 
-# ======================================================================
-
-_ARITHMETIC_NEGATION_OPS: dict[type, callable] = {
-    int:   lambda v: -v,
-    float: lambda v: -v,
-}
-
-_EQUALITY_TABLE: dict[tuple, callable] = {
-    (int,           int):           lambda l, r: l == r,
-    (float,         float):         lambda l, r: l == r,
-    (int,           float):         lambda l, r: float(l) == r,
-    (float,         int):           lambda l, r: l == float(r),
-    (str,           str):           lambda l, r: l == r,
-    (LoonFile,      LoonFile):      lambda l, r: l.path == r.path,
-    (LoonDirectory, LoonDirectory): lambda l, r: l.path == r.path,
-    (LoonFileset,   LoonFileset):   lambda l, r: l == r,
-}
-
 _ADDITION_TABLE: dict[tuple, callable] = {
     (BuiltInType.STRING,  BuiltInType.STRING):    lambda l, r: l + r,
     (BuiltInType.INT,     BuiltInType.INT):        lambda l, r: l + r,
@@ -112,8 +94,21 @@ _DIVISION_TABLE: dict[tuple, callable] = {
     (BuiltInType.FLOAT, BuiltInType.INT):   lambda l, r: l / float(r),
 }
 
+_ARITHMETIC_NEGATION_OPS: dict[type, callable] = {
+    int:   lambda v: -v,
+    float: lambda v: -v,
+}
 
-# ===================================================================
+_EQUALITY_PAIRS: frozenset = frozenset({
+    (BuiltInType.INT,       BuiltInType.INT),
+    (BuiltInType.FLOAT,     BuiltInType.FLOAT),
+    (BuiltInType.INT,       BuiltInType.FLOAT),
+    (BuiltInType.FLOAT,     BuiltInType.INT),
+    (BuiltInType.STRING,    BuiltInType.STRING),
+    (BuiltInType.FILE,      BuiltInType.FILE),
+    (BuiltInType.DIRECTORY, BuiltInType.DIRECTORY),
+    (BuiltInType.FILESET,   BuiltInType.FILESET),
+})
 
 class InterpreterVisitor(Visitor):
     def __init__(self, entry_function_name: str = "main", entry_args: list[str] = None):
@@ -394,6 +389,8 @@ class InterpreterVisitor(Visitor):
     def visit_ExpressionStatement(self, node) -> None:
         node.expression.accept(self)
 
+    # =========================================================================================
+
     def visit_AssignmentExpression(self, node) -> Any:
         if not isinstance(node.left, IdentifierExpression):
             raise SemanticError("L-Value violation: left side must be a variable.", node.position)
@@ -478,37 +475,6 @@ class InterpreterVisitor(Visitor):
         left, right = promote(left, right)
         return left >= right
 
-
-
-
-
-
-    def _evaluate_equality(self, left: Any, right: Any, pos: Position) -> bool:
-        # to wyglada dziwnie i trzeba zmienic
-        if isinstance(left, LoonEnumItem) and isinstance(right, LoonEnumItem):
-            if left.type_name != right.type_name:
-                raise SemanticError(
-                    f"Cannot compare enum items of different types: '{left.type_name}' and '{right.type_name}'.",
-                    pos,
-                )
-            return left == right
-
-        op = _EQUALITY_TABLE.get((type(left), type(right)))
-        if op is None:
-            raise SemanticError(
-                f"Cannot apply '==' to types '{type(left).__name__}' and '{type(right).__name__}'.",
-                pos,
-            )
-        return op(left, right)
-
-    def _compound_assign(self, node, result: Any) -> Any:
-        if not isinstance(node.left, IdentifierExpression):
-            raise SemanticError("L-Value violation: left side must be a variable.", node.position)
-        context = self.environment.get_call_context()
-        self._require_type(self._type_of(context.get_variable(node.left.name)), result, node.position)
-        context.add_local_variable(node.left.name, result)
-        return result
-
     def visit_AddAssignmentExpression(self, node) -> Any:
         left, right = node.left.accept(self), node.right.accept(self)
         op = _ADDITION_TABLE.get((self._type_of(left), self._type_of(right)))
@@ -540,6 +506,24 @@ class InterpreterVisitor(Visitor):
             raise SemanticError("Division by zero.", node.position)
         return self._compound_assign(node, op(left, right))
 
+    def _compound_assign(self, node, result: Any) -> Any:
+        if not isinstance(node.left, IdentifierExpression):
+            raise SemanticError("L-Value violation: left side must be a variable.", node.position)
+        context = self.environment.get_call_context()
+        self._require_type(self._type_of(context.get_variable(node.left.name)), result, node.position)
+        context.add_local_variable(node.left.name, result)
+        return result
+
+    # =========================================================================================
+
+    def _evaluate_equality(self, left: Any, right: Any, pos: Position) -> bool:
+        left_type, right_type = self._type_of(left), self._type_of(right)
+        if (left_type, right_type) in _EQUALITY_PAIRS or left_type == right_type:
+            return left == right
+        raise SemanticError(
+            f"Cannot apply '==' to types '{left_type}' and '{right_type}'.", pos
+        )
+    
     def visit_OrExpression(self, node) -> bool:
         left = self._implicit_bool(node.left.accept(self), node.position)
         right = self._implicit_bool(node.right.accept(self), node.position)
@@ -590,17 +574,14 @@ class InterpreterVisitor(Visitor):
     def visit_CastExpression(self, node) -> Any:
         val = node.operand.accept(self)
         target_type = node.target_type.accept(self)
-
         converter = _CAST_TABLE.get((type(val), target_type))
         if converter is None:
             raise SemanticError(
                 f"Cannot cast '{type(val).__name__}' to '{target_type}'.", node.position
             )
-
         try:
             return converter(val)
         except ValueError:
-            # TODO: LoonRuntimeError
             raise SemanticError(
                 f"Cannot parse '{val}' as '{target_type.name.lower()}'.", node.position
             )
@@ -617,10 +598,6 @@ class InterpreterVisitor(Visitor):
         raise SemanticError(f"Reference to an undeclared variable: '{node.name}'.", node.position)
 
     def visit_FunctionCallExpression(self, node) -> Any:
-        # prowadzacy mowil ze wizytacja function calla ma miec nastepujacy przebieg:
-        # zobaczenie czy my w ogole mamy taka funkcje, jesli tak to jest cool i mozemy ja wywolywac (tutaj moj domysl: jesli nie, to rzucamy exception)
-        # wykonujemy ewaluacje wszystkich argumentów i zbieramy je do jakiejs kolekcji
-        # tworzymy nowy callcontext dla funkcji wywolywanej, tam umieszczamy wszelkie dane na temat wywolywanej funkcji (łącznie z jej pozycja wywołania!)
         target = self.environment.get(node.function_name)
         if target is None:
             raise SemanticError(f"Function '{node.function_name}' is not defined.", node.position)
@@ -633,37 +610,20 @@ class InterpreterVisitor(Visitor):
         finally:
             self.environment.pop_call_context()
 
-    def visit_PropertyAccessExpression(self, node) -> Any:
-        obj = node.object_expr.accept(self)
-
+    def _require_loon_object(self, obj: Any, pos: Position) -> LoonObject:
         if not isinstance(obj, LoonObject):
-            raise SemanticError(
-                f"Type '{type(obj).__name__}' has no properties.",
-                node.position,
-            )
+            raise SemanticError(f"Type '{type(obj).__name__}' has no properties or methods.", pos)
+        return obj
 
+    def visit_PropertyAccessExpression(self, node) -> Any:
+        obj = self._require_loon_object(node.object_expr.accept(self), node.position)
         if not obj.is_valid_property(node.property_name):
-            raise SemanticError(
-                f"Type '{type(obj).__name__}' has no property '{node.property_name}'.",
-                node.position,
-            )
-
+            raise SemanticError(f"Type '{type(obj).__name__}' has no property '{node.property_name}'.", node.position)
         return obj.get_property(node.property_name)
 
     def visit_MethodCallExpression(self, node) -> Any:
-        target_obj = node.object_expr.accept(self)
-
-        if not isinstance(target_obj, LoonObject):
-            raise SemanticError(
-                f"Type '{type(target_obj).__name__}' has no methods.",
-                node.position,
-            )
-
-        if node.method_name not in type(target_obj)._METHODS:
-            raise SemanticError(
-                f"Type '{type(target_obj).__name__}' has no method '{node.method_name}'.",
-                node.position,
-            )
-
+        obj = self._require_loon_object(node.object_expr.accept(self), node.position)
+        if node.method_name not in type(obj)._METHODS:
+            raise SemanticError(f"Type '{type(obj).__name__}' has no method '{node.method_name}'.", node.position)
         args = [arg.accept(self) for arg in node.arguments]
-        return getattr(target_obj, node.method_name)(*args)
+        return getattr(obj, node.method_name)(*args)
