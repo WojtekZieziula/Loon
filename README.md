@@ -84,12 +84,12 @@ Język operuje na 9 podstawowych typach danych:
 
 7. **`Fileset`**
    * Reprezentuje kolekcję unikalnych obiektów typu `File` oraz `Directory`. 
-   * Architektonicznie bazuje na strukturze zbioru uporządkowanego (Tree Set), nie posiada on indeksów numerycznych. Domyślnie elementy są w nim trzymane i iterowane w stałym, deterministycznym porządku alfabetycznym (rosnąco) według ścieżki. Porządek iteracji może jednak zostać zmieniony w wyniku użycia wbudowanych metod sortujących (np. .order_descending()), które zwracają nową instancję zbioru z zachowaniem ustalonej kolejności.
+   * Nie posiada indeksów numerycznych. Unikalność elementów jest gwarantowana przez ich ścieżkę (`.path`). Domyślnie elementy są iterowane w stałym, deterministycznym porządku alfabetycznym (rosnąco) według ścieżki. Porządek iteracji może jednak zostać zmieniony w wyniku użycia wbudowanych metod sortujących (np. `.order_descending()`), które zwracają nową instancję zbioru z zachowaniem ustalonej kolejności.
    * Zbiór nie dopuszcza duplikatów. Interpreter ocenia tożsamość obiektów wyłącznie na podstawie ich właściwości `.path`. 
    * **Właściwości:**
       * `.count` -> zwraca typ `int` (aktualna ilość wszystkich elementów w zbiorze).
       * `.size` -> zwraca typ `int` (suma dokładnych rozmiarów zawartości wszystkich obiektów typu `File` w zbiorze, wyrażona w bajtach).
-      * `.allocated_size` -> zwraca typ `int` (suma rzeczywistego rozmiaru miejsca zajmowanego na dysku przez wszystkie obiekty typu `File` w zbiorze, wyrażona w bajtach).
+      * `.allocated_size` -> zwraca typ `int` (suma rzeczywistego rozmiaru miejsca zajmowanego na dysku przez wszystkie obiekty typu `File` w zbiorze, wyrażona w bajtach). Analogicznie jak w przypadku `File` właściwość jest w pełni obsługiwana wyłącznie na systemach POSIX.
 
 8. **`Error`**
    * Reprezentuje obiekt błędu czasu wykonania, generowany przez interpreter i przechwytywany wyłącznie w bloku `catch`.
@@ -393,7 +393,7 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 
 #### 5.3. Metody obiektu Fileset
 
-Metody filtrujące i sortujące zawsze zwracają nowy obiekt `Fileset`, nie modyfikując oryginalnego zbioru w pamięci. Niektóre z poniższych metod przyjmują jako argument `dollar_expression`, które jest rozumiane jako wyrażenie z użyciem specjalnego symbolu `$` stanowiącego referencję do aktualnie przetwarzanego obiektu. Symbol ten pozwala na wykonanie funkcji na obiekcie, np. `print($)`, odwołanie się do jego właściwości, np. `$.size`, `$.name` czy `$.ext`, a także na wykonanie metody operacyjnej z udziałem przetwarzanego obiektu, np. `$.move_to("/dir")`. Metody przyjmujące `dollar_expression` jako argument wykonują podane przez użytkownika wyrażenie iteracyjnie na każdym kolejnym elemencie oraz na podstawie uzyskanych rezultatów dokonują filtrowania/sortowania.
+Metody `Fileset` nigdy nie modyfikują oryginalnego zbioru w pamięci. Metody filtrujące, sortujące, selekcji oraz operacyjne zwracają nowy obiekt `Fileset` (z wyjątkiem metody `.each()`, które nie zwraca żadnej wartości). Niektóre z poniższych metod przyjmują jako argument `dollar_expression`, które jest rozumiane jako wyrażenie z użyciem specjalnego symbolu `$` stanowiącego referencję do aktualnie przetwarzanego obiektu. Symbol ten pozwala na wykonanie funkcji na obiekcie, np. `print($)`, odwołanie się do jego właściwości, np. `$.size`, `$.name` czy `$.ext`, a także na wykonanie metody operacyjnej z udziałem przetwarzanego obiektu, np. `$.move_to("/dir")`. Metody przyjmujące `dollar_expression` jako argument wykonują podane przez użytkownika wyrażenie iteracyjnie na każdym kolejnym elemencie oraz na podstawie uzyskanych rezultatów dokonują filtrowania/sortowania.
 
 **Metody filtrujące:**
 * `.filter_dirs()` -> Zwraca zbiór zawierający wyłącznie obiekty typu `Directory`.
@@ -421,14 +421,13 @@ Metody filtrujące i sortujące zawsze zwracają nowy obiekt `Fileset`, nie mody
   `scripts.filter_files().where($.size > 200).each(print($));`
   
 **Metody operacyjne:**
-* `.copy_to(string destination_path)` -> Kopiuje wszystkie obiekty ze zbioru do folderu wskazanego w `destination_path`. 
+* `.copy_to(string destination_path)` -> Kopiuje wszystkie obiekty ze zbioru do folderu wskazanego w `destination_path`. Zwraca nowy obiekt `Fileset` zawierający elementy pod nowymi lokalizacjami.
     * Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą zawartością). 
     * Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
+    * Przed wykonaniem operacji interpreter sprawdza czy w folderze docelowym nie istnieją już pliki/katalogi o tych samych nazwach. Jeśli tak - operacja zostaje przerwana bez wykonania żadnych kopii (`IOError`).
     * Jeśli `destination_path` wskazuje na ścieżkę, pod którą na dysku istnieje już fizyczny plik (a nie katalog), interpreter przerywa działanie i generuje błąd czasu wykonania `IOError`.
-* `.move_to(string destination_path)` -> Działa analogicznie do `.copy_to()`, ale po udanym skopiowaniu fizycznie usuwa oryginalne obiekty z ich źródłowych lokalizacji. Obowiązują te same zasady obsługi błędów (`IOError`).
-* `.delete(bool permanent = false)` -> Domyślnie przenosi wszystkie elementy zbioru do systemowego kosza. Jeśli flaga `permanent == true`, elementy zostaną bezpowrotnie usunięte z dysku. W przypadku braku uprawnień do usunięcia konkretnego pliku ze zbioru, interpreter zgłasza błąd czasu wykonania `IOError`.
-
-**Uwaga:** W przeciwieństwie do metod filtrujących czy sortujących (które zwracają zmodyfikowany obiekt zbioru), metody operacyjne wykonują wyłącznie fizyczne akcje na dysku i **nie zwracają żadnej wartości**. Próba przypisania ich wyniku do zmiennej (np. `result = pliki.delete();`) zostanie wykryta przez interpreter i wygeneruje **błąd semantyczny**.
+* `.move_to(string destination_path)` -> Działa analogicznie do `.copy_to()`, ale fizycznie przenosi oryginalne obiekty do nowej lokalizacji. Zwraca nowy obiekt `Fileset` zawierający elementy pod nowymi lokalizacjami.
+* `.delete(bool permanent = false)` -> Domyślnie przenosi wszystkie elementy zbioru do systemowego kosza. Jeśli flaga `permanent == true`, elementy zostaną bezpowrotnie usunięte z dysku. Zwraca nowy obiekt `Fileset` będący snapshotem stanu po usunięciu. Przed wykonaniem operacji interpreter weryfikuje istnienie wszystkich elementów - jeśli którykolwiek nie istnieje, operacja zostaje przerwana bez usunięcia czegokolwiek (`IOError`).
 
 #### 5.4. Metody obiektów File i Directory
 
