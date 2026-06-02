@@ -82,20 +82,60 @@ class LoonFSObject(LoonObject, ABC):
     def exists(self) -> bool:
         return self.path_obj.exists()
 
+    def rename(self, new_name: str) -> 'LoonFSObject':
+        if not new_name:
+            raise ValueError("New name must not be empty.")
+        if new_name in ('.', '..'):
+            raise ValueError(f"New name must not be '.' or '..'.")
+        if '/' in new_name or '\\' in new_name:
+            raise ValueError(f"New name must not contain path separators: '{new_name}'.")
+        if not self.path_obj.exists():
+            raise OSError(f"Cannot rename. Source does not exist: '{self.path}'.")
+        new_path = self.path_obj.parent / new_name
+        if new_path.exists():
+            raise OSError(f"Cannot rename. {type(self).__name__[4:]} already exists: '{new_path}'.")
+        self.path_obj.rename(new_path)
+        return type(self)(str(new_path))
+
+    def copy_to(self, destination_path: str) -> 'LoonFSObject':
+        if not self.path_obj.exists():
+            raise OSError(f"Cannot copy. Source does not exist: '{self.path}'.")
+        dest_dir = Path(destination_path)
+        dest_path = dest_dir / self.path_obj.name
+        if dest_path.exists():
+            raise OSError(f"Cannot copy. {type(self).__name__[4:]} already exists: '{dest_path}'.")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        self._do_copy(str(self.path_obj), str(dest_path))
+        return type(self)(str(dest_path))
+
+    def move_to(self, destination_path: str) -> 'LoonFSObject':
+        if not self.path_obj.exists():
+            raise OSError(f"Cannot move. Source does not exist: '{self.path}'.")
+        dest_dir = Path(destination_path)
+        dest_path = dest_dir / self.path_obj.name
+        if dest_path.exists():
+            raise OSError(f"Cannot move. {type(self).__name__[4:]} already exists: '{dest_path}'.")
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(self.path_obj), str(dest_path))
+        return type(self)(str(dest_path))
+
+    def delete(self, permanent: bool = False) -> 'LoonFSObject':
+        if not self.path_obj.exists():
+            raise OSError(f"Cannot delete. Path does not exist: '{self.path}'.")
+        if permanent:
+            self._do_delete_permanent()
+        else:
+            send2trash.send2trash(str(self.path_obj))
+        return type(self)(self.path)
+
     @abstractmethod
     def create(self) -> None: ...
 
     @abstractmethod
-    def rename(self, new_name: str) -> 'LoonFSObject': ...
+    def _do_copy(self, src: str, dest: str) -> None: ...
 
     @abstractmethod
-    def copy_to(self, destination_path: str) -> 'LoonFSObject': ...
-
-    @abstractmethod
-    def move_to(self, destination_path: str) -> 'LoonFSObject': ...
-
-    @abstractmethod
-    def delete(self, permanent: bool = False) -> 'LoonFSObject': ...
+    def _do_delete_permanent(self) -> None: ...
 
 
 class LoonFile(LoonFSObject):
@@ -107,21 +147,6 @@ class LoonFile(LoonFSObject):
         self.name = self.path_obj.stem if self.path_obj.stem else self.path_obj.name
         self.ext = self.path_obj.suffix
         self.size, self.allocated_size = self._read_sizes(self.path_obj)
-
-    def rename(self, new_name: str) -> 'LoonFile':
-        if not new_name:
-            raise ValueError("New name must not be empty.")
-        if new_name in ('.', '..'):
-            raise ValueError(f"New name must not be '.' or '..'.")
-        if '/' in new_name or '\\' in new_name:
-            raise ValueError(f"New name must not contain path separators: '{new_name}'.")
-        if not self.path_obj.exists():
-            raise OSError(f"Cannot rename. Source does not exist: '{self.path}'.")
-        new_path = self.path_obj.parent / new_name
-        if new_path.exists():
-            raise OSError(f"Cannot rename. File already exists: '{new_path}'.")
-        self.path_obj.rename(new_path)
-        return LoonFile(str(new_path))
 
     def __eq__(self, other):
         if not isinstance(other, LoonFile):
@@ -153,36 +178,11 @@ class LoonFile(LoonFSObject):
         self.path_obj.parent.mkdir(parents=True, exist_ok=True)
         self.path_obj.touch()
 
-    def copy_to(self, destination_path: str) -> 'LoonFile':
-        if not self.path_obj.exists():
-            raise OSError(f"Cannot copy. Source does not exist: '{self.path}'.")
-        dest_dir = Path(destination_path)
-        dest_path = dest_dir / self.path_obj.name
-        if dest_path.exists():
-            raise OSError(f"Cannot copy. File already exists: '{dest_path}'.")
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(str(self.path_obj), str(dest_path))
-        return LoonFile(str(dest_path))
+    def _do_copy(self, src: str, dest: str) -> None:
+        shutil.copy2(src, dest)
 
-    def move_to(self, destination_path: str) -> 'LoonFile':
-        if not self.path_obj.exists():
-            raise OSError(f"Cannot move. Source does not exist: '{self.path}'.")
-        dest_dir = Path(destination_path)
-        dest_path = dest_dir / self.path_obj.name
-        if dest_path.exists():
-            raise OSError(f"Cannot move. File already exists: '{dest_path}'.")
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(self.path_obj), str(dest_path))
-        return LoonFile(str(dest_path))
-
-    def delete(self, permanent: bool = False) -> 'LoonFile':
-        if not self.path_obj.exists():
-            raise OSError(f"Cannot delete. Path does not exist: '{self.path}'.")
-        if permanent:
-            self.path_obj.unlink()
-        else:
-            send2trash.send2trash(str(self.path_obj))
-        return LoonFile(self.path)
+    def _do_delete_permanent(self) -> None:
+        self.path_obj.unlink()
 
 
 class LoonDirectory(LoonFSObject):
@@ -221,51 +221,11 @@ class LoonDirectory(LoonFSObject):
             raise OSError(f"Cannot create directory. Path already exists: '{self.path}'.")
         self.path_obj.mkdir(parents=True)
 
-    def copy_to(self, destination_path: str) -> 'LoonDirectory':
-        if not self.path_obj.exists():
-            raise OSError(f"Cannot copy. Source does not exist: '{self.path}'.")
-        dest_dir = Path(destination_path)
-        dest_path = dest_dir / self.path_obj.name
-        if dest_path.exists():
-            raise OSError(f"Cannot copy. Directory already exists: '{dest_path}'.")
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(str(self.path_obj), str(dest_path))
-        return LoonDirectory(str(dest_path))
+    def _do_copy(self, src: str, dest: str) -> None:
+        shutil.copytree(src, dest)
 
-    def move_to(self, destination_path: str) -> 'LoonDirectory':
-        if not self.path_obj.exists():
-            raise OSError(f"Cannot move. Source does not exist: '{self.path}'.")
-        dest_dir = Path(destination_path)
-        dest_path = dest_dir / self.path_obj.name
-        if dest_path.exists():
-            raise OSError(f"Cannot move. Directory already exists: '{dest_path}'.")
-        dest_dir.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(self.path_obj), str(dest_path))
-        return LoonDirectory(str(dest_path))
-
-    def rename(self, new_name: str) -> 'LoonDirectory':
-        if not new_name:
-            raise ValueError("New name must not be empty.")
-        if new_name in ('.', '..'):
-            raise ValueError(f"New name must not be '.' or '..'.")
-        if '/' in new_name or '\\' in new_name:
-            raise ValueError(f"New name must not contain path separators: '{new_name}'.")
-        if not self.path_obj.exists():
-            raise OSError(f"Cannot rename. Source does not exist: '{self.path}'.")
-        new_path = self.path_obj.parent / new_name
-        if new_path.exists():
-            raise OSError(f"Cannot rename. Directory already exists: '{new_path}'.")
-        self.path_obj.rename(new_path)
-        return LoonDirectory(str(new_path))
-
-    def delete(self, permanent: bool = False) -> 'LoonDirectory':
-        if not self.path_obj.exists():
-            raise OSError(f"Cannot delete. Path does not exist: '{self.path}'.")
-        if permanent:
-            shutil.rmtree(str(self.path_obj))
-        else:
-            send2trash.send2trash(str(self.path_obj))
-        return LoonDirectory(self.path)
+    def _do_delete_permanent(self) -> None:
+        shutil.rmtree(str(self.path_obj))
 
 # TODO: refactor
 
