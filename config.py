@@ -11,3 +11,6 @@ class LexerConfig:
 @dataclass
 class InterpreterConfig:
     max_recursion_depth: int = 1000
+    max_scan_depth: int = 1000
+    int_min: int = -9_223_372_036_854_775_808
+    int_max: int =  9_223_372_036_854_775_807
