@@ -59,7 +59,7 @@ Język operuje na 9 podstawowych typach danych:
 5. **`File`**
    * Reprezentuje pojedynczy fizyczny plik w systemie.   
    * **Wszystkie atrybuty obiektu `File` są właściwościami tylko do odczytu.** Fizyczna modyfikacja plików odbywa się wyłącznie poprzez wywoływanie na nich odpowiednich metod.
-   * Obiekt `File` jest snapshotem metadanych pliku, pobranym dokładnie w momencie jego utworzenia.
+   * Obiekt `File` jest niemodyfikowalnym snapshotem metadanych pliku, pobranym dokładnie w momencie jego utworzenia. Wszystkie właściwości odzwierciedlają stan pliku z chwili utworzenia obiektu i nigdy nie są odświeżane. Metody operacyjne (`.rename()`, `.move_to()`, `.copy_to()`, `.delete()`) zwracają nowe obiekty `File` reprezentujące wynik operacji, natomiast oryginalny obiekt pozostaje niezmieniony.
    * **Właściwości:**
       * `.name` -> zwraca typ `string` (nazwa bazowa pliku, bez końcowego rozszerzenia). W przypadku plików ukrytych typu POSIX (np. `".bashrc"`), cała nazwa traktowana jest jako nazwa bazowa.
       * `.ext` -> zwraca typ `string` (rozszerzenie pliku wyodrębnione od ostatniej kropki, np. `".pdf"`).
@@ -71,11 +71,13 @@ Język operuje na 9 podstawowych typach danych:
       * `.fullname` -> zwraca typ `string` (pełna nazwa pliku z rozszerzeniem, np. `"raport.pdf"`).
       * `.path` -> zwraca typ `string` (pełna, bezwzględna i znormalizowana ścieżka dostępu. W przypadku symlinków interpreter automatycznie rozwiązuje je do fizycznej, absolutnej lokalizacji pliku docelowego, co zapobiega powstawaniu duplikatów w zbiorach).
       * `.size` -> zwraca typ `int` (dokładny rozmiar zawartości pliku w bajtach). W przypadku obiektów reprezentujących pliki, które nie istnieją jeszcze fizycznie na dysku, zwraca `0`.
-      * `.allocated_size` -> zwraca typ `int` (rzeczywisty rozmiar miejsca zajmowanego przez plik na dysku w bajtach, wynikający z alokacji bloków systemu plików). Dla nieistniejących plików zwraca `0`.
+      * `.allocated_size` -> zwraca typ `int` (rzeczywisty rozmiar miejsca zajmowanego przez plik na dysku w bajtach, wynikający z alokacji bloków systemu plików). Dla nieistniejących plików zwraca `0`. 
+      **Uwaga:** właściwość jest w pełni obsługiwana wyłącznie na systemach POSIX (Linux, macOS). Na platformach nieposiadających atrybutu `st_blocks` (np. Windows) interpreter zgłasza ostrzeżenie systemowe i zawsze zwraca `0`.
 
 6. **`Directory`**
    * Reprezentuje pojedynczy fizyczny folder (katalog) w systemie.
-   * Podobnie jak plik, jest niemutowalnym snapshotem i jego atrybuty są tylko do odczytu.
+   * **Wszystkie atrybuty obiektu `Directory` są właściwościami tylko do odczytu.** Fizyczna modyfikacja katalogów odbywa się wyłącznie poprzez wywoływanie na nich odpowiednich metod.
+   * Obiekt `Directory` jest niemodyfikowalnym snapshotem metadanych katalogu, pobranym dokładnie w momencie jego utworzenia. Metody operacyjne (`.rename()`, `.move_to()`, `.copy_to()`, `.delete()`) zwracają nowe obiekty `Directory` reprezentujące wynik operacji, natomiast oryginalny obiekt pozostaje niezmieniony.
    * **Właściwości:**
       * `.name` -> zwraca typ `string` (nazwa katalogu, np. `"home"`).
       * `.path` -> zwraca typ `string` (pełna, bezwzględna ścieżka dostępu do katalogu, znormalizowana analogicznie jak w przypadku obiektu `File`).
@@ -92,7 +94,7 @@ Język operuje na 9 podstawowych typach danych:
 8. **`Error`**
    * Reprezentuje obiekt błędu czasu wykonania, generowany przez interpreter i przechwytywany wyłącznie w bloku `catch`.
    * **Właściwości:**
-      * `.code` -> zwraca wartość typu wyliczeniowego, np. `IOError` lub `PermissionError`, jednoznacznie definiującą rodzaj błędu.
+      * `.code` -> zwraca wartość wyliczeniową typu `Error` jednoznacznie definiującą rodzaj błędu. Dostępne wartości: `Error.ValueError`, `Error.PermissionError`, `Error.IOError`, `Error.LimitExceeded`, `Error.ArithmeticError`, `Error.UnknownError`. Wartości te są też dostępne bezpośrednio przez nazwę (np. `ValueError`), mogą być rzutowane na typ `int` w celu uzyskania numerycznego kodu błędu (kody są zdefiniowane w rodziale 7.4).
       * `.msg` -> zwraca typ `string` (szczegółowy i czytelny dla człowieka komunikat błędu).
       * `.source` -> zwraca typ `string` (informacja o źródle błędu, np. numer linii w kodzie: `"Line 42"`).
 
@@ -437,23 +439,23 @@ Wywołanie poniższych metod operacyjnych (np. `.create()`, `.delete()`) wymusza
 **Metody obiektu `Directory`:**
 * `.up()` -> Zwraca nowy obiekt `Directory` reprezentujący fizyczny katalog nadrzędny. Wywołanie tej metody na logicznym katalogu głównym systemu plików (np. `/`) z racji braku rodzica powoduje natychmiastowe zgłoszenie błędu czasu wykonania `ValueError`.
 * `.down(string child_name)` -> Zwraca nowy obiekt `Directory` reprezentujący podkatalog o podanej nazwie wewnątrz bieżącego katalogu.
-    * Argument `child_name` musi być samą nazwą folderu. Jeśli zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd czasu wykonania `ValueError`.
+    * Argument `child_name` musi być samą, niepustą nazwą folderu. Wartości `""`, `"."` i `".."` oraz znaki separatora ścieżki (np. `/` lub `\`) powodują błąd czasu wykonania `ValueError`.
 
 **Metody wspólne dla `File` oraz `Directory`:**
 * `.exists()` -> aktywnie odpytuje system operacyjny, czy fizyczny plik lub katalog znajdujący się pod zapisaną ścieżką istnieje na dysku w momencie wywołania tej metody. Zwraca `true`, jeśli istnieje, lub `false`, jeśli nie istnieje.
-* `.create()` -> tworzy fizyczny byt na dysku na podstawie ścieżki zapisanej w obiekcie:
+* `.create()` -> tworzy fizyczny byt na dysku na podstawie ścieżki zapisanej w obiekcie. Nie zwraca wartości.
     * Dla **`Directory`**: tworzy nowy, pusty folder (wraz ze wszystkimi brakującymi folderami nadrzędnymi, odpowiednik `mkdir -p`).
     * Dla **`File`**: tworzy nowy, pusty plik. Jeśli foldery nadrzędne w ścieżce nie istnieją, również zostaną automatycznie utworzone.
     * Jeśli jakikolwiek plik lub folder pod wskazaną ścieżką już istnieje w momencie wywołania tej metody, interpreter natychmiast zgłasza błąd czasu wykonania `IOError` w celu ochrony przed przypadkowym nadpisaniem istniejących danych.
-* `.copy_to(string destination_path)` -> kopiuje element do wskazanego folderu docelowego. Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
-* `.move_to(string destination_path)` -> przenosi element do wskazanego folderu docelowego. Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
-* `.rename(string new_name)` -> Zmienia nazwę pliku lub katalogu na nową nazwę `new_name` (przyjmuje wyłącznie nową nazwę bazową z rozszerzeniem, bez ścieżki nadrzędnej). 
-    * Jeśli `new_name` zawiera znaki separatora ścieżki (np. `/` lub `\`), interpreter zgłasza błąd czasu wykonania `ValueError`.
-    * W celu ochrony przed przypadkową utratą danych, jeśli w danym katalogu istnieje już fizyczny plik lub folder o nazwie `new_name`, interpreter przerywa operację i zgłasza błąd czasu wykonania `IOError`.
+* `.copy_to(string destination_path)` -> kopiuje element do wskazanego folderu docelowego. Zwraca nowy obiekt `File`/`Directory` reprezentujący kopię pod nową lokalizacją. Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony. Jeśli w folderze docelowym istnieje już element o tej samej nazwie, interpreter zgłasza błąd czasu wykonania `IOError`.
+* `.move_to(string destination_path)` -> przenosi element do wskazanego folderu docelowego. Zwraca nowy obiekt `File`/`Directory` reprezentujący element pod nową lokalizacją. Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony. Jeśli w folderze docelowym istnieje już element o tej samej nazwie, interpreter zgłasza błąd czasu wykonania `IOError`.
+* `.rename(string new_name)` -> zmienia nazwę pliku lub katalogu. Zwraca nowy obiekt `File`/`Directory` z zaktualizowaną nazwą. Przyjmuje wyłącznie nową nazwę bazową bez ścieżki nadrzędnej.
+    * Wartości puste, `"."`, `".."` oraz znaki separatora ścieżki (np. `/` lub `\`) powodują błąd czasu wykonania `ValueError`.
+    * Jeśli w danym katalogu istnieje już fizyczny plik lub folder o nazwie `new_name`, interpreter zgłasza błąd czasu wykonania `IOError`.
     * Jeżeli plik/katalog nie istnieje, operacja wygeneruje błąd czasu wykonania `IOError`.
-* `.delete(bool permanent = false)` -> domyślnie przenosi element do kosza. Flaga `permanent == true` usuwa dane trwale. W przypadku obiektu `Directory` operacja usuwania zawsze jest rekurencyjna (katalog usuwany jest wraz z całą swoją zawartością).
+* `.delete(bool permanent = false)` -> usuwa element. Zwraca nowy obiekt `File`/`Directory` będący snapshotem stanu po usunięciu (z właściwościami rozmiaru równymi `0`). Domyślnie (`permanent == false`) przenosi element do systemowego kosza. Flaga `permanent == true` usuwa dane trwale z pominięciem kosza. W przypadku obiektu `Directory` operacja usuwania jest zawsze rekurencyjna (katalog jest usuwany wraz ze swoją zawartością).
 
-**Uwaga o typach zwrotnych:** Metoda `.exists()` zwraca typ `bool`, a metody `.up()` oraz `.down()` zwracają nowy obiekt typu `Directory`. Pozostałe metody wspólne (`.create()`, `.copy_to()`, `.move_to()`, `.rename()`, `.delete()`) wykonują wyłącznie akcje na dysku i **nie zwracają żadnej wartości**. Próba przypisania ich wyniku do zmiennej (np. `resource = file.create();`) zostanie zablokowana przez interpreter i wygeneruje **błąd semantyczny**.
+**Uwaga o typach zwrotnych:** Metoda `.exists()` zwraca `bool`. Metody `.up()` i `.down()` zwracają nowy obiekt `Directory`. Metody `.copy_to()`, `.move_to()`, `.rename()` i `.delete()` zwracają nowy obiekt `File` lub `Directory`. Jedynie `.create()` nie zwraca wartości, a próba przypisania jej wyniku do zmiennej wygeneruje **błąd semantyczny**.
 
 **Uwaga:** Należy pamiętać, że standardowe systemy plików POSIX nie wspierają transakcyjności dla operacji masowych. Z tego powodu funkcje operujące na zbiorach (`Fileset`) oraz operacje rekurencyjne na folderach (`Directory`) wykonują się sekwencyjnie i **nie są atomowe**. Jeśli operacja (np. kopiowanie) powiedzie się dla pierwszych 50 plików, a przy 51. wystąpi błąd (np. brak miejsca na dysku), interpreter natychmiast przerwie dalsze działanie i zgłosi błąd czasu wykonania `IOError`. Pliki, które zostały już pomyślnie przetworzone przed wystąpieniem błędu, pozostaną w swoim nowym stanie.
 
