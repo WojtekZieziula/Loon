@@ -2,16 +2,19 @@ import shutil
 import warnings
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any, Union, List
+from typing import Any, Union
 from config import InterpreterConfig
 import send2trash
 
 _POSIX_BLOCK_SIZE = 512
+_FILESET_REPR_PREVIEW_COUNT = 3
 
 
 class LoonObject:
     _PROPERTIES: frozenset = frozenset()
     _METHODS: frozenset = frozenset()
+    _DOLLAR_METHODS: dict = {}
+    _ORDER_METHODS: frozenset = frozenset()
 
     def is_valid_property(self, name: str) -> bool:
         return name in type(self)._PROPERTIES
@@ -227,16 +230,17 @@ class LoonDirectory(LoonFSObject):
     def _do_delete_permanent(self) -> None:
         shutil.rmtree(str(self.path_obj))
 
-# TODO: refactor
 
 class LoonFileset(LoonObject):
     _PROPERTIES = frozenset({'count', 'size', 'allocated_size'})
     _METHODS = frozenset({'filter_dirs', 'filter_files', 'first', 'last', 'take_first', 'take_last', 'where', 'order_ascending', 'order_descending', 'each', 'copy_to', 'move_to', 'delete'})
+    _DOLLAR_METHODS = {'where': 0, 'each': 0, 'order_ascending': 0, 'order_descending': 0}
+    _ORDER_METHODS  = frozenset({'order_ascending', 'order_descending'})
 
     def __init__(self, path: str = None, max_depth: int = 0):
         self._elements: dict[str, Union[LoonFile, LoonDirectory]] = {}
-        self._sorted_elements_cache: List[Union[LoonFile, LoonDirectory]] = None
-        self._explicit_order: List[Union[LoonFile, LoonDirectory]] = None
+        self._default_order_cache: list[Union[LoonFile, LoonDirectory]] | None = None
+        self._custom_order: list[Union[LoonFile, LoonDirectory]] | None = None
         if path is not None:
             if max_depth < -1:
                 raise ValueError(f"max_depth cannot be less than -1 (got {max_depth}).")
@@ -244,19 +248,23 @@ class LoonFileset(LoonObject):
             if target.is_dir():
                 self._scan(target, 0, max_depth)
 
+    def _scan(self, current_dir: Path, current_depth: int, max_depth: int) -> None:
+        if max_depth != -1 and current_depth > max_depth:
+            return
+        if current_depth > InterpreterConfig.max_scan_depth:
+            raise RecursionError(
+                f"Maximum directory scanning depth ({InterpreterConfig.max_scan_depth}) exceeded."
+            )
+        for child_path in current_dir.iterdir():
+            if child_path.is_file():
+                self._add_element(LoonFile(str(child_path)))
+            elif child_path.is_dir():
+                self._add_element(LoonDirectory(str(child_path)))
+                self._scan(child_path, current_depth + 1, max_depth)
+
     def _add_element(self, element: Union[LoonFile, LoonDirectory]) -> None:
         self._elements[element.path] = element
-        self._sorted_elements_cache = None
-
-    def _set_explicit_order(self, ordered: List[Union[LoonFile, LoonDirectory]]) -> None:
-        self._explicit_order = list(ordered)
-
-    def _get_elements_sorted(self) -> List[Union[LoonFile, LoonDirectory]]:
-        if self._explicit_order is not None:
-            return self._explicit_order
-        if self._sorted_elements_cache is None:
-            self._sorted_elements_cache = [self._elements[k] for k in sorted(self._elements.keys())]
-        return self._sorted_elements_cache
+        self._default_order_cache = None
 
     @property
     def count(self) -> int:
@@ -270,26 +278,55 @@ class LoonFileset(LoonObject):
     def allocated_size(self) -> int:
         return sum(item.allocated_size for item in self._elements.values() if isinstance(item, LoonFile))
 
+    def _set_custom_order(self, ordered: list[Union[LoonFile, LoonDirectory]]) -> None:
+        self._custom_order = list(ordered)
+
+    def _get_elements_sorted(self) -> list[Union[LoonFile, LoonDirectory]]:
+        if self._custom_order is not None:
+            return self._custom_order
+        if self._default_order_cache is None:
+            self._default_order_cache = [self._elements[k] for k in sorted(self._elements.keys())]
+        return self._default_order_cache
+
+    def where(self, predicate) -> 'LoonFileset':
+        result = LoonFileset()
+        filtered = [elem for elem in self._get_elements_sorted() if predicate(elem)]
+        for elem in filtered:
+            result._add_element(elem)
+        if self._custom_order is not None:
+            result._set_custom_order(filtered)
+        return result
+
     def filter_dirs(self) -> 'LoonFileset':
         result = LoonFileset()
-        ordered = []
-        for elem in self._get_elements_sorted():
-            if isinstance(elem, LoonDirectory):
-                result._add_element(elem)
-                ordered.append(elem)
-        if self._explicit_order is not None:
-            result._set_explicit_order(ordered)
+        dirs = [elem for elem in self._get_elements_sorted() if isinstance(elem, LoonDirectory)]
+        for elem in dirs:
+            result._add_element(elem)
+        if self._custom_order is not None:
+            result._set_custom_order(dirs)
         return result
 
     def filter_files(self) -> 'LoonFileset':
         result = LoonFileset()
-        ordered = []
-        for elem in self._get_elements_sorted():
-            if isinstance(elem, LoonFile):
-                result._add_element(elem)
-                ordered.append(elem)
-        if self._explicit_order is not None:
-            result._set_explicit_order(ordered)
+        files = [elem for elem in self._get_elements_sorted() if isinstance(elem, LoonFile)]
+        for elem in files:
+            result._add_element(elem)
+        if self._custom_order is not None:
+            result._set_custom_order(files)
+        return result
+
+    def order_ascending(self, key_func) -> 'LoonFileset':
+        return self._order_by(key_func, reverse=False)
+
+    def order_descending(self, key_func) -> 'LoonFileset':
+        return self._order_by(key_func, reverse=True)
+
+    def _order_by(self, key_func, reverse: bool) -> 'LoonFileset':
+        ordered = sorted(self._get_elements_sorted(), key=key_func, reverse=reverse)
+        result = LoonFileset()
+        for elem in ordered:
+            result._add_element(elem)
+        result._set_custom_order(ordered)
         return result
 
     def first(self) -> Union[LoonFile, LoonDirectory]:
@@ -311,7 +348,7 @@ class LoonFileset(LoonObject):
         result = LoonFileset()
         for elem in sliced:
             result._add_element(elem)
-        result._set_explicit_order(sliced)
+        result._set_custom_order(sliced)
         return result
 
     def take_last(self, count: int) -> 'LoonFileset':
@@ -322,113 +359,86 @@ class LoonFileset(LoonObject):
         result = LoonFileset()
         for elem in sliced:
             result._add_element(elem)
-        result._set_explicit_order(sliced)
-        return result
-
-    def where(self, predicate) -> 'LoonFileset':
-        result = LoonFileset()
-        ordered = []
-        for element in self._get_elements_sorted():
-            if predicate(element):
-                result._add_element(element)
-                ordered.append(element)
-        if self._explicit_order is not None:
-            result._set_explicit_order(ordered)
-        return result
-
-    def order_ascending(self, key_func) -> 'LoonFileset':
-        return self._order_by(key_func, reverse=False)
-
-    def order_descending(self, key_func) -> 'LoonFileset':
-        return self._order_by(key_func, reverse=True)
-
-    def _order_by(self, key_func, reverse: bool) -> 'LoonFileset':
-        keyed = [(key_func(elem), elem) for elem in self._get_elements_sorted()]
-        keyed.sort(key=lambda x: x[0], reverse=reverse)
-        result = LoonFileset()
-        ordered = []
-        for _, elem in keyed:
-            result._add_element(elem)
-            ordered.append(elem)
-        result._set_explicit_order(ordered)
+        result._set_custom_order(sliced)
         return result
 
     def each(self, action) -> None:
         for element in self._get_elements_sorted():
             action(element)
 
-    def copy_to(self, destination_path: str) -> None:
+    def _check_dest_conflicts(self, destination_path: str) -> None:
         dest = Path(destination_path)
         if dest.exists() and not dest.is_dir():
             raise OSError(f"Destination '{destination_path}' exists and is not a directory.")
         for elem in self._get_elements_sorted():
-            elem.copy_to(destination_path)
+            dest_path = dest / Path(elem.path).name
+            if dest_path.exists():
+                raise OSError(
+                    f"Cannot copy. {type(elem).__name__[4:]} already exists: '{dest_path}'."
+                )
 
-    def move_to(self, destination_path: str) -> None:
-        dest = Path(destination_path)
-        if dest.exists() and not dest.is_dir():
-            raise OSError(f"Destination '{destination_path}' exists and is not a directory.")
-        for elem in list(self._get_elements_sorted()):
-            elem.move_to(destination_path)
+    def copy_to(self, destination_path: str) -> 'LoonFileset':
+        self._check_dest_conflicts(destination_path)
+        result = LoonFileset()
+        for elem in self._get_elements_sorted():
+            result._add_element(elem.copy_to(destination_path))
+        return result
 
-    def delete(self, permanent: bool = False) -> None:
+    def move_to(self, destination_path: str) -> 'LoonFileset':
+        self._check_dest_conflicts(destination_path)
+        result = LoonFileset()
         for elem in list(self._get_elements_sorted()):
-            elem.delete(permanent)
+            result._add_element(elem.move_to(destination_path))
+        return result
+
+    def delete(self, permanent: bool = False) -> 'LoonFileset':
+        for elem in self._get_elements_sorted():
+            if not Path(elem.path).exists():
+                raise OSError(f"Cannot delete. Path does not exist: '{elem.path}'.")
+        result = LoonFileset()
+        for elem in list(self._get_elements_sorted()):
+            result._add_element(elem.delete(permanent))
+        return result
+
+    _SUBTRACT_MAP = {
+        'LoonFileset':   lambda other: set(other._elements),
+        'LoonFile':      lambda other: {other.path},
+        'LoonDirectory': lambda other: {other.path},
+    }
 
     def __sub__(self, other: Union['LoonFileset', 'LoonFSObject']) -> 'LoonFileset':
-        if isinstance(other, LoonFileset):
-            to_remove = set(other._elements) & set(self._elements)
-            if not to_remove:
-                return self
-            result = LoonFileset()
-            for elem in self._get_elements_sorted():
-                if elem.path not in to_remove:
-                    result._add_element(elem)
-            return result
-        if isinstance(other, LoonFSObject):
-            if other.path not in self._elements:
-                return self
-            result = LoonFileset()
-            for elem in self._get_elements_sorted():
-                if elem.path != other.path:
-                    result._add_element(elem)
-            return result
-        return NotImplemented
+        get_paths = self._SUBTRACT_MAP.get(type(other).__name__)
+        if get_paths is None:
+            return NotImplemented
+        paths_to_remove = get_paths(other)
+        paths_to_remove &= set(self._elements)
+        if not paths_to_remove:
+            return self
+        remaining = [elem for elem in self._get_elements_sorted() if elem.path not in paths_to_remove]
+        result = LoonFileset()
+        for elem in remaining:
+            result._add_element(elem)
+        if self._custom_order is not None:
+            result._set_custom_order(remaining)
+        return result
+
+    _ADD_MAP = {
+        'LoonFileset':   lambda other: (set(other._elements), other._get_elements_sorted()),
+        'LoonFile':      lambda other: ({other.path}, [other]),
+        'LoonDirectory': lambda other: ({other.path}, [other]),
+    }
 
     def __add__(self, other: Union['LoonFileset', 'LoonFSObject']) -> 'LoonFileset':
-        if isinstance(other, LoonFileset):
-            left_keys, right_keys = set(self._elements), set(other._elements)
-            if right_keys <= left_keys:
-                return self
-            if left_keys <= right_keys:
-                return other
-            result = LoonFileset()
-            for elem in (*self._get_elements_sorted(), *other._get_elements_sorted()):
-                result._add_element(elem)
-            return result
-        if isinstance(other, LoonFSObject):
-            if other.path in self._elements:
-                return self
-            result = LoonFileset()
-            for elem in self._get_elements_sorted():
-                result._add_element(elem)
-            result._add_element(other)
-            return result
-        return NotImplemented
-
-    def _scan(self, current_dir: Path, current_depth: int, max_depth: int) -> None:
-        if max_depth != -1 and current_depth > max_depth:
-            return
-        if current_depth > InterpreterConfig.max_scan_depth:
-            raise RecursionError(
-                f"Maximum directory scanning depth ({InterpreterConfig.max_scan_depth}) exceeded."
-            )
-        for item in current_dir.iterdir():
-            if item.is_file():
-                self._add_element(LoonFile(str(item)))
-            elif item.is_dir():
-                self._add_element(LoonDirectory(str(item)))
-                self._scan(item, current_depth + 1, max_depth)
+        entry = self._ADD_MAP.get(type(other).__name__)
+        if entry is None:
+            return NotImplemented
+        right_keys, right_elems = entry(other)
+        if right_keys <= set(self._elements):
+            return self
+        result = LoonFileset()
+        for elem in (*self._get_elements_sorted(), *right_elems):
+            result._add_element(elem)
+        return result
 
     def __iter__(self):
         return iter(self._get_elements_sorted())
@@ -442,7 +452,7 @@ class LoonFileset(LoonObject):
         if self.count == 0:
             return "<Fileset [empty]>"
         sorted_elems = self._get_elements_sorted()
-        preview = ", ".join(f'"{e.path}"' for e in sorted_elems[:3])
-        if self.count > 3:
+        preview = ", ".join(f'"{e.path}"' for e in sorted_elems[:_FILESET_REPR_PREVIEW_COUNT])
+        if self.count > _FILESET_REPR_PREVIEW_COUNT:
             preview += ", ..."
         return f"<Fileset [{self.count} elements]: {preview}>"
