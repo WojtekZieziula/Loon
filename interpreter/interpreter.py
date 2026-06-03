@@ -1,12 +1,19 @@
-from typing import Any, Tuple, List
+from contextlib import contextmanager
+from functools import partial
+from typing import Any, Generator, NoReturn
 from enum import Enum, auto
 
 from parser.visitor import Visitor
 from parser.syntax_tree import BuiltInType, Position, FunctionDeclaration, IdentifierExpression
 
-from interpreter.environment import Environment, CallContext
-from interpreter.loon_types import LoonObject, LoonEnum, LoonEnumItem, LoonFile, LoonDirectory, LoonFileset
-from interpreter.exceptions import SemanticError, LoonRuntimeError
+from interpreter.environment import Environment
+from interpreter.operator_evaluator import (
+    add, subtract, multiply, divide, negate, evaluate_equality,
+    less_than, less_than_or_equal, greater_than, greater_than_or_equal,
+)
+from interpreter.type_system import type_of, type_name, matches_type, require_type, implicit_bool, cast
+from interpreter.loon_types import LoonObject, LoonEnum, LoonError
+from interpreter.exceptions import SemanticError
 from interpreter.builtins import BuiltInFunctionNode, register_standard_library
 
 
@@ -17,111 +24,41 @@ _CLI_CONVERTERS: dict[BuiltInType, callable] = {
     BuiltInType.BOOL:   lambda v: v == "true",
 }
 
-_TYPE_NAMES: dict = {t: t.name.lower() for t in BuiltInType}
-
-_CAST_TABLE: dict[tuple, callable] = {
-    (int,           BuiltInType.INT):        lambda v: v,
-    (float,         BuiltInType.FLOAT):      lambda v: v,
-    (bool,          BuiltInType.BOOL):       lambda v: v,
-    (str,           BuiltInType.STRING):     lambda v: v,
-    (LoonFile,      BuiltInType.FILE):       lambda v: v,
-    (LoonDirectory, BuiltInType.DIRECTORY):  lambda v: v,
-    (LoonFileset,   BuiltInType.FILESET):    lambda v: v,
-    (int,           BuiltInType.STRING):     str,
-    (float,         BuiltInType.STRING):     str,
-    (bool,          BuiltInType.STRING):     lambda v: "true" if v else "false",
-    (LoonEnumItem,  BuiltInType.STRING):     lambda v: v.item_name,
-    (float,         BuiltInType.INT):        int,
-    (str,           BuiltInType.INT):        int,
-    (LoonEnumItem,  BuiltInType.INT):        lambda v: v.value,
-    (int,           BuiltInType.FLOAT):      float,
-    (str,           BuiltInType.FLOAT):      float,
-    (int,           BuiltInType.BOOL):       bool,
-    (float,         BuiltInType.BOOL):       bool,
-    (str,           BuiltInType.BOOL):       lambda v: v != "",
-    (LoonFile,      BuiltInType.BOOL):       lambda v: v.path_obj.is_file(),
-    (LoonDirectory, BuiltInType.BOOL):       lambda v: v.path_obj.is_dir(),
-    (LoonFileset,   BuiltInType.BOOL):       lambda v: v.count > 0,
-}
 
 class _LoopSignal(Enum):
     PROCEED  = auto()
     BREAK    = auto()
     CONTINUE = auto()
 
-_PYTHON_TO_BUILTIN: dict[type, BuiltInType] = {
-    int:          BuiltInType.INT,
-    float:        BuiltInType.FLOAT,
-    bool:         BuiltInType.BOOL,
-    str:          BuiltInType.STRING,
-    LoonFile:     BuiltInType.FILE,
-    LoonDirectory: BuiltInType.DIRECTORY,
-    LoonFileset:  BuiltInType.FILESET,
-}
-
-_ADDITION_TABLE: dict[tuple, callable] = {
-    (BuiltInType.STRING,  BuiltInType.STRING):    lambda l, r: l + r,
-    (BuiltInType.INT,     BuiltInType.INT):        lambda l, r: l + r,
-    (BuiltInType.FLOAT,   BuiltInType.FLOAT):      lambda l, r: l + r,
-    (BuiltInType.INT,     BuiltInType.FLOAT):      lambda l, r: float(l) + r,
-    (BuiltInType.FLOAT,   BuiltInType.INT):        lambda l, r: l + float(r),
-    (BuiltInType.FILESET, BuiltInType.FILESET):    lambda l, r: l + r,
-    (BuiltInType.FILESET, BuiltInType.FILE):       lambda l, r: l + r,
-    (BuiltInType.FILESET, BuiltInType.DIRECTORY):  lambda l, r: l + r,
-}
-
-_SUBTRACTION_TABLE: dict[tuple, callable] = {
-    (BuiltInType.INT,     BuiltInType.INT):        lambda l, r: l - r,
-    (BuiltInType.FLOAT,   BuiltInType.FLOAT):      lambda l, r: l - r,
-    (BuiltInType.INT,     BuiltInType.FLOAT):      lambda l, r: float(l) - r,
-    (BuiltInType.FLOAT,   BuiltInType.INT):        lambda l, r: l - float(r),
-    (BuiltInType.FILESET, BuiltInType.FILESET):    lambda l, r: l - r,
-    (BuiltInType.FILESET, BuiltInType.FILE):       lambda l, r: l - r,
-    (BuiltInType.FILESET, BuiltInType.DIRECTORY):  lambda l, r: l - r,
-}
-
-_NUMERIC_PROMOTION_TABLE: dict[tuple, callable] = {
-    (BuiltInType.INT,   BuiltInType.INT):   lambda l, r: (l, r),
-    (BuiltInType.FLOAT, BuiltInType.FLOAT): lambda l, r: (l, r),
-    (BuiltInType.INT,   BuiltInType.FLOAT): lambda l, r: (float(l), r),
-    (BuiltInType.FLOAT, BuiltInType.INT):   lambda l, r: (l, float(r)),
-}
-
-_DIVISION_TABLE: dict[tuple, callable] = {
-    (BuiltInType.INT,   BuiltInType.INT):   lambda l, r: int(l / r),
-    (BuiltInType.FLOAT, BuiltInType.FLOAT): lambda l, r: l / r,
-    (BuiltInType.INT,   BuiltInType.FLOAT): lambda l, r: float(l) / r,
-    (BuiltInType.FLOAT, BuiltInType.INT):   lambda l, r: l / float(r),
-}
-
-_ARITHMETIC_NEGATION_OPS: dict[type, callable] = {
-    int:   lambda v: -v,
-    float: lambda v: -v,
-}
-
-_EQUALITY_PAIRS: frozenset = frozenset({
-    (BuiltInType.INT,       BuiltInType.INT),
-    (BuiltInType.FLOAT,     BuiltInType.FLOAT),
-    (BuiltInType.INT,       BuiltInType.FLOAT),
-    (BuiltInType.FLOAT,     BuiltInType.INT),
-    (BuiltInType.STRING,    BuiltInType.STRING),
-    (BuiltInType.FILE,      BuiltInType.FILE),
-    (BuiltInType.DIRECTORY, BuiltInType.DIRECTORY),
-    (BuiltInType.FILESET,   BuiltInType.FILESET),
-})
 
 class InterpreterVisitor(Visitor):
-    def __init__(self, entry_function_name: str = "main", entry_args: list[str] = None):
+    def __init__(self, entry_function_name: str = "main", entry_args: list[str] = None, environment: Environment = None):
         self.entry_function_name = entry_function_name
         self.entry_args = entry_args or []
-        self.environment = Environment()
+        self.environment = environment or Environment()
         self._caught_error = None
-        
-    def visit_BuiltInTypeNode(self, node) -> BuiltInType:
-        return node.type
 
-    def visit_CustomTypeNode(self, node) -> str:
-        return node.name
+    @contextmanager
+    def _runtime_errors(self, pos: Position) -> Generator:
+        try:
+            yield
+        except PermissionError as e:
+            self._raise_runtime_error("PermissionError", str(e), pos)
+        except OSError as e:
+            self._raise_runtime_error("IOError", str(e), pos)
+        except (OverflowError, ZeroDivisionError) as e:
+            self._raise_runtime_error("ArithmeticError", str(e), pos)
+        except RecursionError as e:
+            self._raise_runtime_error("LimitExceeded", str(e), pos)
+        except ValueError as e:
+            self._raise_runtime_error("ValueError", str(e), pos)
+        except TypeError as e:
+            raise SemanticError(str(e), pos)
+
+    def _raise_runtime_error(self, code_name: str, msg: str, pos: Position = None) -> NoReturn:
+        code_item = self.environment.get(code_name)
+        source = f"Line {pos.line}" if pos else ""
+        raise LoonError(code_item, msg, source)
 
     def visit_Program(self, node) -> Any:
         register_standard_library(self.environment)
@@ -139,18 +76,20 @@ class InterpreterVisitor(Visitor):
                 )
 
         target_function_node = self.environment.get(self.entry_function_name)
-        if not target_function_node:
+        if target_function_node is None:
             raise SemanticError(f"Function '{self.entry_function_name}' not found.")
 
-        self.environment.push_call_context(self._convert_cli_args(target_function_node))
-        result = target_function_node.accept(self)
-        self.environment.pop_call_context()
+        self.environment.push_call_context(
+            self._convert_cli_args(target_function_node, self.entry_args)
+        )
+        try:
+            return target_function_node.accept(self)
+        finally:
+            self.environment.pop_call_context()
 
-        return result
-
-    def _convert_cli_args(self, func_node: FunctionDeclaration) -> List[any]:
+    def _convert_cli_args(self, func_node: FunctionDeclaration, raw_args: list[str]) -> list:
         converted = []
-        for raw, param_node in zip(self.entry_args, func_node.parameters):
+        for raw, param_node in zip(raw_args, func_node.parameters):
             param_type = param_node.type_node.accept(self)
             converter = _CLI_CONVERTERS.get(param_type)
             if converter is None:
@@ -161,7 +100,7 @@ class InterpreterVisitor(Visitor):
                 converted.append(converter(raw))
             except (ValueError, TypeError):
                 raise SemanticError(
-                    f"Cannot convert '{raw}' to '{param_type.name.lower()}' for parameter '{param_node.name}'."
+                    f"Cannot convert '{raw}' to '{type_name(param_type)}' for parameter '{param_node.name}'."
                 )
         return converted
 
@@ -185,24 +124,27 @@ class InterpreterVisitor(Visitor):
 
         if fun_context.return_type is not None and not fun_context.should_return:
             raise SemanticError(
-                f"Function '{node.name}' must return a value of type '{fun_context.return_type}'.",
+                f"Function '{node.name}' must return a value of type '{type_name(fun_context.return_type)}'.",
                 node.position,
             )
 
         return fun_context.return_value
     
-    def _bind_parameters(self, node: Any, context: CallContext) -> None:
-        args = context.arguments
+    def visit_BuiltInTypeNode(self, node) -> Any:
+        return node.type
 
+    def visit_CustomTypeNode(self, node) -> str:
+        return node.name
+
+    def _bind_parameters(self, node: Any, context) -> None:
+        args = context.arguments
         if len(args) > len(node.parameters):
             raise SemanticError(
                 f"Function '{node.name}' expects {len(node.parameters)} argument(s), got {len(args)}.",
                 context.call_position,
             )
-
         for param_node, value in zip(node.parameters, args):
             self._bind_param(param_node, value, context)
-
         for param_node in node.parameters[len(args):]:
             if param_node.default_value is None:
                 raise SemanticError(
@@ -211,26 +153,13 @@ class InterpreterVisitor(Visitor):
                 )
             self._bind_param(param_node, param_node.default_value.accept(self), context)
 
-    def _bind_param(self, param_node: Any, value: Any, context: CallContext) -> None:
+    def _bind_param(self, param_node: Any, value: Any, context) -> None:
         param_name, expected_type = param_node.accept(self)
-        self._require_type(expected_type, value, context.call_position)
+        require_type(expected_type, value, context.call_position)
         context.add_local_variable(param_name, value)
 
-    def _require_type(self, expected_type: Any, value: Any, pos: Position) -> None:
-        if not self._matches_type(value, expected_type):
-            raise SemanticError(
-                f"Type mismatch: expected '{_TYPE_NAMES.get(expected_type, expected_type)}', "
-                f"got '{type(value).__name__}'.",
-                pos,
-            )
-
-    def _matches_type(self, value: Any, expected_type: Any) -> bool:
-        return self._type_of(value) == expected_type
-
-    def _type_of(self, value: Any) -> Any:
-        if isinstance(value, LoonEnumItem):
-            return value.type_name
-        return _PYTHON_TO_BUILTIN.get(type(value))
+    def visit_Parameter(self, node) -> tuple:
+        return node.name, node.type_node.accept(self)
 
     def visit_BuiltInFunctionNode(self, node: BuiltInFunctionNode) -> Any:
         fun_context = self.environment.get_call_context()
@@ -239,11 +168,8 @@ class InterpreterVisitor(Visitor):
             resolved_args = [fun_context.get_variable(param.name) for param in node.parameters]
         else:
             resolved_args = fun_context.arguments
-        return node.native_callable(resolved_args)
-
-    def visit_Parameter(self, node) -> Tuple[str, Any]:
-        expected_type = node.type_node.accept(self)
-        return node.name, expected_type
+        with self._runtime_errors(fun_context.call_position):
+            return node.native_callable(*resolved_args)
 
     def visit_Block(self, node) -> None:
         context = self.environment.get_call_context()
@@ -252,44 +178,30 @@ class InterpreterVisitor(Visitor):
             stmt.accept(self)
             if context.should_return or context.should_break or context.should_continue:
                 break
-        self._cleanup_scope(context, vars_before)
-
-    def _cleanup_scope(self, context: CallContext, vars_before: set) -> None:
         for var in (context.get_variable_names() - vars_before):
             context.remove_variable(var)
 
     def visit_IfStatement(self, node) -> None:
-        if self._implicit_bool(node.condition.accept(self), node.position):
+        if implicit_bool(node.condition.accept(self), node.position):
             node.body.accept(self)
             return
-
         for elif_block in node.elif_blocks:
             if elif_block.accept(self):
                 return
-
         if node.else_body is not None:
-            node.else_body.accept(self)        
+            node.else_body.accept(self)
 
     def visit_ElifBlock(self, node) -> bool:
-        if self._implicit_bool(node.condition.accept(self), node.position):
+        if implicit_bool(node.condition.accept(self), node.position):
             node.body.accept(self)
             return True
         return False
-    
-    def _implicit_bool(self, value: Any, pos: Position) -> bool:
-        converter = _CAST_TABLE.get((type(value), BuiltInType.BOOL))
-        if converter is None:
-            raise SemanticError(
-                f"Type '{type(value).__name__}' cannot be implicitly converted to 'bool'.",
-                pos,
-            )
-        return converter(value)
 
     def visit_WhileStatement(self, node) -> None:
         context = self.environment.get_call_context()
         context.loop_depth += 1
         try:
-            while self._implicit_bool(node.condition.accept(self), node.position):
+            while implicit_bool(node.condition.accept(self), node.position):
                 node.body.accept(self)
                 signal = self._check_loop_flags(context)
                 if signal == _LoopSignal.BREAK:
@@ -301,13 +213,16 @@ class InterpreterVisitor(Visitor):
 
     def visit_ForeachStatement(self, node) -> None:
         collection = node.collection.accept(self)
-        self._require_type(BuiltInType.FILESET, collection, node.position)
+        require_type(
+            BuiltInType.FILESET, collection, node.position,
+            f"Type mismatch: 'foreach' can only iterate over 'Fileset', "
+            f"got '{type_name(type_of(collection))}'.",
+        )
 
         context = self.environment.get_call_context()
-
         if context.has_variable(node.iterator_name):
             raise SemanticError(
-                f"Iterator '{node.iterator_name}' shadows an existing variable.",
+                f"Iterator variable '{node.iterator_name}' conflicts with an existing identifier.",
                 node.position,
             )
 
@@ -325,7 +240,7 @@ class InterpreterVisitor(Visitor):
             context.loop_depth -= 1
             context.remove_variable(node.iterator_name)
 
-    def _check_loop_flags(self, context: CallContext) -> _LoopSignal:
+    def _check_loop_flags(self, context) -> _LoopSignal:
         if context.should_return:
             return _LoopSignal.BREAK
         if context.should_break:
@@ -350,29 +265,43 @@ class InterpreterVisitor(Visitor):
 
     def visit_ReturnStatement(self, node) -> None:
         context = self.environment.get_call_context()
-
         if node.expression is not None:
             value = node.expression.accept(self)
             if context.return_type is None:
                 raise SemanticError("Cannot return a value from a void function.", node.position)
-            self._require_type(context.return_type, value, node.position)
+            require_type(context.return_type, value, node.position)
             context.return_value = value
         elif context.return_type is not None:
             raise SemanticError(
-                f"Missing return value: expected '{context.return_type}'.", node.position
+                f"Missing return value: expected '{type_name(context.return_type)}'.", node.position
             )
-
         context.should_return = True
 
     def visit_TryCatchStatement(self, node) -> None:
+        self._validate_catch_blocks(node)
         try:
             node.try_block.accept(self)
-        except LoonRuntimeError as e:
-            self._caught_error = e.loon_error
+        except LoonError as e:
+            self._caught_error = e
             for catch_block in node.catch_blocks:
                 if catch_block.accept(self):
                     return
             raise
+
+    def _validate_catch_blocks(self, node) -> None:
+        names = {catch_block.error_name for catch_block in node.catch_blocks}
+        if len(names) > 1:
+            raise SemanticError(
+                f"All 'catch' blocks in the same 'try' must use the same variable name, "
+                f"got: {', '.join(sorted(names))}.",
+                node.position,
+            )
+        for i, catch_block in enumerate(node.catch_blocks):
+            if catch_block.error_alias is None and i < len(node.catch_blocks) - 1:
+                raise SemanticError(
+                    "A fallback 'catch' block (without '==') must be the last catch block.",
+                    catch_block.position,
+                )
 
     def visit_CatchBlock(self, node) -> bool:
         loon_error = self._caught_error
@@ -389,175 +318,103 @@ class InterpreterVisitor(Visitor):
     def visit_ExpressionStatement(self, node) -> None:
         node.expression.accept(self)
 
-    # =========================================================================================
-
     def visit_AssignmentExpression(self, node) -> Any:
+        value = node.right.accept(self)
+        if value is None:
+            raise SemanticError(
+                "Cannot assign result of a void method or function to a variable.", node.position
+            )
+        return self._assign_variable(node, value)
+
+    def _assign_variable(self, node, value: Any) -> Any:
         if not isinstance(node.left, IdentifierExpression):
             raise SemanticError("L-Value violation: left side must be a variable.", node.position)
-
-        value = node.right.accept(self)
         context = self.environment.get_call_context()
-
-        if context.has_variable(node.left.name):
-            self._require_type(self._type_of(context.get_variable(node.left.name)), value, node.position)
-
+        existing = context.get_variable(node.left.name)
+        if existing is not None:
+            require_type(
+                type_of(existing), value, node.position,
+                f"Type mismatch: cannot assign '{type_name(type_of(value))}' "
+                f"to variable '{node.left.name}' of type '{type_name(type_of(existing))}'.",
+            )
         context.add_local_variable(node.left.name, value)
         return value
 
-    def visit_AdditionExpression(self, node) -> Any:
-        left, right = node.left.accept(self), node.right.accept(self)
-        op = _ADDITION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if op is None:
-            raise SemanticError(
-                f"Cannot apply '+' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position
-            )
-        return op(left, right)
-
-    def visit_SubtractionExpression(self, node) -> Any:
-        left, right = node.left.accept(self), node.right.accept(self)
-        op = _SUBTRACTION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if op is None:
-            raise SemanticError(
-                f"Cannot apply '-' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position
-            )
-        return op(left, right)
-
-    def visit_MultiplicationExpression(self, node) -> Any:
-        left, right = node.left.accept(self), node.right.accept(self)
-        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if promote is None:
-            raise SemanticError(
-                f"Cannot apply '*' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position
-            )
-        left, right = promote(left, right)
-        return left * right
-
-    def visit_DivisionExpression(self, node) -> Any:
-        left, right = node.left.accept(self), node.right.accept(self)
-        op = _DIVISION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if op is None:
-            raise SemanticError(
-                f"Cannot apply '/' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position
-            )
-        if right == 0:
-            raise SemanticError("Division by zero.", node.position)
-        return op(left, right)
-
-    def visit_LessThanExpression(self, node) -> bool:
-        left, right = node.left.accept(self), node.right.accept(self)
-        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if promote is None:
-            raise SemanticError(f"Cannot apply '<' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
-        left, right = promote(left, right)
-        return left < right
-
-    def visit_LessThanOrEqualExpression(self, node) -> bool:
-        left, right = node.left.accept(self), node.right.accept(self)
-        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if promote is None:
-            raise SemanticError(f"Cannot apply '<=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
-        left, right = promote(left, right)
-        return left <= right
-
-    def visit_GreaterThanExpression(self, node) -> bool:
-        left, right = node.left.accept(self), node.right.accept(self)
-        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if promote is None:
-            raise SemanticError(f"Cannot apply '>' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
-        left, right = promote(left, right)
-        return left > right
-
-    def visit_GreaterThanOrEqualExpression(self, node) -> bool:
-        left, right = node.left.accept(self), node.right.accept(self)
-        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if promote is None:
-            raise SemanticError(f"Cannot apply '>=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
-        left, right = promote(left, right)
-        return left >= right
-
     def visit_AddAssignmentExpression(self, node) -> Any:
-        left, right = node.left.accept(self), node.right.accept(self)
-        op = _ADDITION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if op is None:
-            raise SemanticError(f"Cannot apply '+=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
-        return self._compound_assign(node, op(left, right))
+        with self._runtime_errors(node.position):
+            left, right = node.left.accept(self), node.right.accept(self)
+            return self._assign_variable(node, add(left, right, node.position))
 
     def visit_SubtractAssignmentExpression(self, node) -> Any:
-        left, right = node.left.accept(self), node.right.accept(self)
-        op = _SUBTRACTION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if op is None:
-            raise SemanticError(f"Cannot apply '-=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
-        return self._compound_assign(node, op(left, right))
+        with self._runtime_errors(node.position):
+            left, right = node.left.accept(self), node.right.accept(self)
+            return self._assign_variable(node, subtract(left, right, node.position))
 
     def visit_MultiplyAssignmentExpression(self, node) -> Any:
-        left, right = node.left.accept(self), node.right.accept(self)
-        promote = _NUMERIC_PROMOTION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if promote is None:
-            raise SemanticError(f"Cannot apply '*=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
-        left, right = promote(left, right)
-        return self._compound_assign(node, left * right)
+        with self._runtime_errors(node.position):
+            left, right = node.left.accept(self), node.right.accept(self)
+            return self._assign_variable(node, multiply(left, right, node.position))
 
     def visit_DivideAssignmentExpression(self, node) -> Any:
-        left, right = node.left.accept(self), node.right.accept(self)
-        op = _DIVISION_TABLE.get((self._type_of(left), self._type_of(right)))
-        if op is None:
-            raise SemanticError(f"Cannot apply '/=' to types '{type(left).__name__}' and '{type(right).__name__}'.", node.position)
-        if right == 0:
-            raise SemanticError("Division by zero.", node.position)
-        return self._compound_assign(node, op(left, right))
+        with self._runtime_errors(node.position):
+            left, right = node.left.accept(self), node.right.accept(self)
+            return self._assign_variable(node, divide(left, right, node.position))
 
-    def _compound_assign(self, node, result: Any) -> Any:
-        if not isinstance(node.left, IdentifierExpression):
-            raise SemanticError("L-Value violation: left side must be a variable.", node.position)
-        context = self.environment.get_call_context()
-        self._require_type(self._type_of(context.get_variable(node.left.name)), result, node.position)
-        context.add_local_variable(node.left.name, result)
-        return result
+    def visit_AdditionExpression(self, node) -> Any:
+        with self._runtime_errors(node.position):
+            return add(node.left.accept(self), node.right.accept(self), node.position)
 
-    # =========================================================================================
+    def visit_SubtractionExpression(self, node) -> Any:
+        with self._runtime_errors(node.position):
+            return subtract(node.left.accept(self), node.right.accept(self), node.position)
 
-    def _evaluate_equality(self, left: Any, right: Any, pos: Position) -> bool:
-        left_type, right_type = self._type_of(left), self._type_of(right)
-        if (left_type, right_type) in _EQUALITY_PAIRS or left_type == right_type:
-            return left == right
-        raise SemanticError(
-            f"Cannot apply '==' to types '{left_type}' and '{right_type}'.", pos
-        )
-    
+    def visit_MultiplicationExpression(self, node) -> Any:
+        with self._runtime_errors(node.position):
+            return multiply(node.left.accept(self), node.right.accept(self), node.position)
+
+    def visit_DivisionExpression(self, node) -> Any:
+        with self._runtime_errors(node.position):
+            return divide(node.left.accept(self), node.right.accept(self), node.position)
+
+    def visit_LessThanExpression(self, node) -> bool:
+        return less_than(node.left.accept(self), node.right.accept(self), node.position)
+
+    def visit_LessThanOrEqualExpression(self, node) -> bool:
+        return less_than_or_equal(node.left.accept(self), node.right.accept(self), node.position)
+
+    def visit_GreaterThanExpression(self, node) -> bool:
+        return greater_than(node.left.accept(self), node.right.accept(self), node.position)
+
+    def visit_GreaterThanOrEqualExpression(self, node) -> bool:
+        return greater_than_or_equal(node.left.accept(self), node.right.accept(self), node.position)
+
     def visit_OrExpression(self, node) -> bool:
-        left = self._implicit_bool(node.left.accept(self), node.position)
-        right = self._implicit_bool(node.right.accept(self), node.position)
-        return left or right
+        return (
+            implicit_bool(node.left.accept(self), node.position)
+            or implicit_bool(node.right.accept(self), node.position)
+        )
 
     def visit_AndExpression(self, node) -> bool:
-        left = self._implicit_bool(node.left.accept(self), node.position)
-        right = self._implicit_bool(node.right.accept(self), node.position)
-        return left and right
+        return (
+            implicit_bool(node.left.accept(self), node.position)
+            and implicit_bool(node.right.accept(self), node.position)
+        )
 
     def visit_EqualsExpression(self, node) -> bool:
-        return self._evaluate_equality(node.left.accept(self), node.right.accept(self), node.position)
+        return evaluate_equality(node.left.accept(self), node.right.accept(self), node.position)
 
     def visit_NotEqualsExpression(self, node) -> bool:
-        return not self._evaluate_equality(node.left.accept(self), node.right.accept(self), node.position)
+        return not evaluate_equality(node.left.accept(self), node.right.accept(self), node.position)
 
     def visit_IsExpression(self, node) -> bool:
-        val = node.left.accept(self)
-        target = node.right.accept(self)
-        return self._matches_type(val, target)
+        return matches_type(node.left.accept(self), node.right.accept(self))
 
     def visit_ArithmeticNegationExpression(self, node) -> Any:
-        val = node.operand.accept(self)
-        op = _ARITHMETIC_NEGATION_OPS.get(type(val))
-        if op is None:
-            raise SemanticError(
-                f"Cannot apply unary '-' to type '{type(val).__name__}'.",
-                node.position,
-            )
-        return op(val)
+        with self._runtime_errors(node.position):
+            return negate(node.operand.accept(self), node.position)
 
     def visit_LogicalNotExpression(self, node) -> bool:
-        val = node.operand.accept(self)
-        return not self._implicit_bool(val, node.position)
+        return not implicit_bool(node.operand.accept(self), node.position)
 
     def visit_IntLiteralExpression(self, node) -> int:
         return node.value
@@ -572,58 +429,89 @@ class InterpreterVisitor(Visitor):
         return node.value
 
     def visit_CastExpression(self, node) -> Any:
-        val = node.operand.accept(self)
-        target_type = node.target_type.accept(self)
-        converter = _CAST_TABLE.get((type(val), target_type))
-        if converter is None:
-            raise SemanticError(
-                f"Cannot cast '{type(val).__name__}' to '{target_type}'.", node.position
-            )
-        try:
-            return converter(val)
-        except ValueError:
-            raise SemanticError(
-                f"Cannot parse '{val}' as '{target_type.name.lower()}'.", node.position
-            )
+        with self._runtime_errors(node.position):
+            return cast(node.operand.accept(self), node.target_type.accept(self), node.position)
 
     def visit_IdentifierExpression(self, node) -> Any:
         context = self.environment.get_call_context()
-        if context.has_variable(node.name):
-            return context.get_variable(node.name)
-
+        variable = context.get_variable(node.name)
+        if variable is not None:
+            return variable
+        if node.name == '$':
+            raise SemanticError(
+                "'$' can only be used inside a dollar expression (where, each, order_ascending, order_descending).",
+                node.position,
+            )
         global_val = self.environment.get(node.name)
         if global_val is not None:
             return global_val
-
         raise SemanticError(f"Reference to an undeclared variable: '{node.name}'.", node.position)
 
     def visit_FunctionCallExpression(self, node) -> Any:
         target = self.environment.get(node.function_name)
         if target is None:
             raise SemanticError(f"Function '{node.function_name}' is not defined.", node.position)
-
         evaluated_args = [arg.accept(self) for arg in node.arguments]
-
-        self.environment.push_call_context(evaluated_args, node.position)
-        try:
-            return target.accept(self)
-        finally:
-            self.environment.pop_call_context()
-
-    def _require_loon_object(self, obj: Any, pos: Position) -> LoonObject:
-        if not isinstance(obj, LoonObject):
-            raise SemanticError(f"Type '{type(obj).__name__}' has no properties or methods.", pos)
-        return obj
+        with self._runtime_errors(node.position):
+            self.environment.push_call_context(evaluated_args, node.position)
+            try:
+                return target.accept(self)
+            finally:
+                self.environment.pop_call_context()
 
     def visit_PropertyAccessExpression(self, node) -> Any:
         obj = self._require_loon_object(node.object_expr.accept(self), node.position)
         if not obj.is_valid_property(node.property_name):
-            raise SemanticError(f"Type '{type(obj).__name__}' has no property '{node.property_name}'.", node.position)
+            raise SemanticError(
+                f"Cannot access property '{node.property_name}' on type "
+                f"'{type_name(type_of(obj))}'.", node.position
+            )
         return obj.get_property(node.property_name)
+
+    def _require_loon_object(self, obj: Any, pos: Position) -> LoonObject:
+        if not isinstance(obj, LoonObject):
+            raise SemanticError(f"Type '{type_name(type_of(obj))}' has no properties or methods.", pos)
+        return obj
 
     def visit_MethodCallExpression(self, node) -> Any:
         obj = self._require_loon_object(node.object_expr.accept(self), node.position)
-        if node.method_name not in type(obj)._METHODS:
-            raise SemanticError(f"Type '{type(obj).__name__}' has no method '{node.method_name}'.", node.position)
-        args = [arg.accept(self) for arg in node.arguments]
-        return getattr(obj, node.method_name)(*args)
+        if not obj.is_valid_method(node.method_name):
+            raise SemanticError(
+                f"Type '{type_name(type_of(obj))}' has no method '{node.method_name}'.", node.position
+            )
+        if node.method_name in type(obj)._DOLLAR_METHODS:
+            args = self._resolve_dollar_args(node, obj)
+        else:
+            args = [arg.accept(self) for arg in node.arguments]
+        with self._runtime_errors(node.position):
+            return getattr(obj, node.method_name)(*args)
+
+    def _resolve_dollar_args(self, node, obj) -> list:
+        if len(node.arguments) != 1:
+            raise SemanticError(
+                f"Method '{node.method_name}' expects exactly 1 argument, "
+                f"got {len(node.arguments)}.", node.position
+            )
+        [dollar_expr] = node.arguments
+        if node.method_name in type(obj)._ORDER_METHODS:
+            return [partial(self._eval_order_key, dollar_expr, node.position)]
+        return [partial(self._eval_with_dollar, dollar_expr)]
+
+    def _eval_with_dollar(self, expr_node, element) -> Any:
+        context = self.environment.get_call_context()
+        context.add_local_variable('$', element)
+        try:
+            return expr_node.accept(self)
+        finally:
+            context.remove_variable('$')
+
+    def _eval_order_key(self, expr_node, pos: Position, element) -> Any:
+        result = self._eval_with_dollar(expr_node, element)
+        result_type = type_of(result)
+        if result_type not in (BuiltInType.INT, BuiltInType.FLOAT, BuiltInType.STRING):
+            raise SemanticError(
+                f"Order key must evaluate to 'int', 'float', or 'string', "
+                f"got '{type_name(result_type)}'.",
+                pos,
+            )
+        return result
