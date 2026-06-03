@@ -4,6 +4,7 @@ from pathlib import Path
 
 from tests.integration_tests.base_test import BaseLoonTest
 from interpreter.exceptions import SemanticError, LoonError
+from parser.parser import ParseError
 
 
 class TestArithmeticOperations(BaseLoonTest):
@@ -1463,6 +1464,284 @@ class TestUnaryOperators(BaseLoonTest):
 
     def test_negate_file_raises_semantic_error(self):
         code = 'main() { x = -File("/a"); }'
+        with self.assertRaises(SemanticError):
+            self.run_script(code)
+
+
+class TestOperatorPrecedenceAndAssociativity(BaseLoonTest):
+
+    def test_multiplication_before_addition(self):
+        """* binds tighter than +: 2 + 3 * 4 = 14."""
+        code = "main() { print(2 + 3 * 4); }"
+        self.assertEqual(self.run_and_capture_output(code), "14")
+
+    def test_division_before_subtraction(self):
+        """/ binds tighter than -: 10 - 6 / 2 = 7."""
+        code = "main() { print(10 - 6 / 2); }"
+        self.assertEqual(self.run_and_capture_output(code), "7")
+
+    def test_addition_before_comparison(self):
+        """+ binds tighter than <: 1 + 2 < 3 + 2 → 3 < 5 = true."""
+        code = "main() { print(1 + 2 < 3 + 2); }"
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
+    def test_comparison_before_and(self):
+        """< binds tighter than and: 1 < 2 and 3 < 4 = true."""
+        code = "main() { print(1 < 2 and 3 < 4); }"
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
+    def test_and_before_or(self):
+        """and binds tighter than or: true or false and false = true."""
+        code = "main() { print(true or false and false); }"
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
+    def test_not_before_and(self):
+        """! binds tighter than and: !false and false = (true) and false = false."""
+        code = "main() { print(!false and false); }"
+        self.assertEqual(self.run_and_capture_output(code), "false")
+
+    def test_unary_minus_before_addition(self):
+        """Unary - binds tighter than +: -2 + 5 = 3."""
+        code = "main() { print(-2 + 5); }"
+        self.assertEqual(self.run_and_capture_output(code), "3")
+
+    def test_as_before_addition(self):
+        """as binds tighter than +: \"3\" as int + 2 = (\"3\" as int) + 2 = 5."""
+        code = 'main() { print("3" as int + 2); }'
+        self.assertEqual(self.run_and_capture_output(code), "5")
+
+    def test_subtraction_is_left_associative(self):
+        """10 - 4 - 2 = (10 - 4) - 2 = 4, not 10 - (4 - 2) = 8."""
+        code = "main() { print(10 - 4 - 2); }"
+        self.assertEqual(self.run_and_capture_output(code), "4")
+
+    def test_division_is_left_associative(self):
+        """8 / 2 / 2 = (8 / 2) / 2 = 2, not 8 / (2 / 2) = 8."""
+        code = "main() { print(8 / 2 / 2); }"
+        self.assertEqual(self.run_and_capture_output(code), "2")
+
+    def test_string_concatenation_is_left_associative(self):
+        """"a" + "b" + "c" = ("a" + "b") + "c" = "abc"."""
+        code = 'main() { print("a" + "b" + "c"); }'
+        self.assertEqual(self.run_and_capture_output(code), "abc")
+
+    def test_parentheses_override_mul_precedence(self):
+        """(2 + 3) * 4 = 20, not 2 + (3 * 4) = 14."""
+        code = "main() { print((2 + 3) * 4); }"
+        self.assertEqual(self.run_and_capture_output(code), "20")
+
+    def test_double_not_with_parentheses(self):
+        """!(!true) works with parentheses and returns true (double negation)."""
+        code = "main() { print(!(!true)); }"
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
+    def test_parenthesized_comparison_used_as_comparison_operand_raises_semantic_error(self):
+        """(a < b) < c parses OK but raises SemanticError at runtime (bool < bool)."""
+        code = """
+        main() {
+            a = 1; b = 2; c = 3;
+            x = (a < b) < c;
+        }
+        """
+        with self.assertRaises(SemanticError):
+            self.run_script(code)
+
+    def test_chained_less_than_is_parse_error(self):
+        """a < b < c raises ParseError."""
+        code = """
+        main() {
+            a = 1; b = 2; c = 3;
+            x = a < b < c;
+        }
+        """
+        with self.assertRaises(ParseError):
+            self.run_script(code)
+
+    def test_double_not_without_parentheses_is_parse_error(self):
+        """!!true raises ParseError."""
+        code = "main() { x = !!true; }"
+        with self.assertRaises(ParseError):
+            self.run_script(code)
+
+    def test_chained_assignment_is_parse_error(self):
+        """a = b = 5 raises ParseError."""
+        code = """
+        main() {
+            a = 1; b = 1;
+            a = b = 5;
+        }
+        """
+        with self.assertRaises(ParseError):
+            self.run_script(code)
+
+    def test_chained_equality_is_parse_error(self):
+        """1 == 2 == 3 raises ParseError."""
+        code = "main() { x = 1 == 2 == 3; }"
+        with self.assertRaises(ParseError):
+            self.run_script(code)
+
+
+class TestExplicitCast(BaseLoonTest):
+
+    def setUp(self):
+        self.test_dir = tempfile.TemporaryDirectory()
+        self.base = Path(self.test_dir.name)
+        self.base_str = str(self.base)
+        (self.base / "file.txt").write_bytes(b"x")
+        (self.base / "subdir").mkdir()
+
+    def tearDown(self):
+        self.test_dir.cleanup()
+
+    # --- as string ---
+
+    def test_int_as_string(self):
+        code = "main() { print(42 as string); }"
+        self.assertEqual(self.run_and_capture_output(code), "42")
+
+    def test_float_as_string(self):
+        code = "main() { print(3.5 as string); }"
+        self.assertEqual(self.run_and_capture_output(code), "3.5")
+
+    def test_bool_as_string(self):
+        code = 'main() { print(true as string, " ", false as string); }'
+        self.assertEqual(self.run_and_capture_output(code), "true false")
+
+    def test_enum_as_string_returns_item_name(self):
+        code = """
+        enum Level { CRITICAL, WARNING }
+        main() { print(Level.CRITICAL as string); }
+        """
+        self.assertEqual(self.run_and_capture_output(code), "CRITICAL")
+
+    # --- as int ---
+
+    def test_float_as_int_truncates(self):
+        code = 'main() { print(3.9 as int, " ", -3.9 as int); }'
+        self.assertEqual(self.run_and_capture_output(code), "3 -3")
+
+    def test_string_as_int(self):
+        code = 'main() { print("42" as int); }'
+        self.assertEqual(self.run_and_capture_output(code), "42")
+
+    def test_string_as_int_invalid_raises_value_error(self):
+        code = 'main() { x = "abc" as int; }'
+        with self.assertRaises(LoonError) as ctx:
+            self.run_script(code)
+        self.assertEqual(ctx.exception.code.item_name, "ValueError")
+
+    def test_enum_as_int_returns_internal_value(self):
+        code = "main() { print(IOError as int); }"
+        self.assertEqual(self.run_and_capture_output(code), "3")
+
+    # --- as float ---
+
+    def test_int_as_float(self):
+        code = 'main() { x = 3 as float; print(x, " ", x is float); }'
+        self.assertEqual(self.run_and_capture_output(code), "3.0 true")
+
+    def test_string_as_float(self):
+        code = 'main() { print("3.14" as float); }'
+        self.assertEqual(self.run_and_capture_output(code), "3.14")
+
+    def test_string_as_float_invalid_raises_value_error(self):
+        code = 'main() { x = "abc" as float; }'
+        with self.assertRaises(LoonError) as ctx:
+            self.run_script(code)
+        self.assertEqual(ctx.exception.code.item_name, "ValueError")
+
+    # --- as bool ---
+
+    def test_int_as_bool(self):
+        code = 'main() { print(0 as bool, " ", 1 as bool); }'
+        self.assertEqual(self.run_and_capture_output(code), "false true")
+
+    def test_float_as_bool(self):
+        code = 'main() { print(0.0 as bool, " ", 1.5 as bool); }'
+        self.assertEqual(self.run_and_capture_output(code), "false true")
+
+    def test_string_as_bool(self):
+        code = 'main() { print("" as bool, " ", "hi" as bool); }'
+        self.assertEqual(self.run_and_capture_output(code), "false true")
+
+    def test_existing_file_as_bool(self):
+        existing = str(self.base / "file.txt")
+        code = f'main() {{ print(File("{existing}") as bool); }}'
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
+    def test_nonexistent_file_as_bool(self):
+        ghost = str(self.base / "ghost.txt")
+        code = f'main() {{ print(File("{ghost}") as bool); }}'
+        self.assertEqual(self.run_and_capture_output(code), "false")
+
+    def test_existing_directory_as_bool(self):
+        subdir = str(self.base / "subdir")
+        code = f'main() {{ print(Directory("{subdir}") as bool); }}'
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
+    def test_nonexistent_directory_as_bool(self):
+        ghost = str(self.base / "ghost_dir")
+        code = f'main() {{ print(Directory("{ghost}") as bool); }}'
+        self.assertEqual(self.run_and_capture_output(code), "false")
+
+    def test_nonempty_fileset_as_bool(self):
+        code = f'main() {{ print(Fileset("{self.base_str}") as bool); }}'
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
+    def test_empty_fileset_as_bool(self):
+        code = f"""
+        main() {{
+            empty = Fileset("{self.base_str}").where(false);
+            print(empty as bool);
+        }}
+        """
+        self.assertEqual(self.run_and_capture_output(code), "false")
+
+    # --- invalid casts ---
+
+    def test_bool_as_int_raises_semantic_error(self):
+        code = "main() { x = true as int; }"
+        with self.assertRaises(SemanticError):
+            self.run_script(code)
+
+    def test_bool_as_float_raises_semantic_error(self):
+        code = "main() { x = false as float; }"
+        with self.assertRaises(SemanticError):
+            self.run_script(code)
+
+    def test_file_as_int_raises_semantic_error(self):
+        code = 'main() { x = File("/a") as int; }'
+        with self.assertRaises(SemanticError):
+            self.run_script(code)
+
+    def test_file_as_string_raises_semantic_error(self):
+        code = 'main() { x = File("/a") as string; }'
+        with self.assertRaises(SemanticError):
+            self.run_script(code)
+
+    def test_fileset_as_string_raises_semantic_error(self):
+        code = f'main() {{ x = Fileset("{self.base_str}") as string; }}'
+        with self.assertRaises(SemanticError):
+            self.run_script(code)
+
+    def test_directory_as_float_raises_semantic_error(self):
+        code = 'main() { x = Directory("/a") as float; }'
+        with self.assertRaises(SemanticError):
+            self.run_script(code)
+
+    def test_enum_as_bool_raises_semantic_error(self):
+        code = """
+        enum Status { OK }
+        main() { x = Status.OK as bool; }
+        """
+        with self.assertRaises(SemanticError):
+            self.run_script(code)
+
+    def test_enum_as_float_raises_semantic_error(self):
+        code = """
+        enum Status { OK }
+        main() { x = Status.OK as float; }
+        """
         with self.assertRaises(SemanticError):
             self.run_script(code)
 
