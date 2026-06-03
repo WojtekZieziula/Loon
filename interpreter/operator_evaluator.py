@@ -2,7 +2,7 @@ import math
 from typing import Any
 from parser.syntax_tree import BuiltInType, Position
 from interpreter.exceptions import SemanticError
-from interpreter.type_system import type_of
+from interpreter.type_system import type_of, type_name
 from config import InterpreterConfig
 
 _ADDITION_TABLE: dict[tuple, callable] = {
@@ -65,10 +65,11 @@ def _check_numeric_overflow(result: Any) -> None:
 
 
 def add(left: Any, right: Any, pos: Position) -> Any:
-    op = _ADDITION_TABLE.get((type_of(left), type_of(right)))
+    left_type, right_type = type_of(left), type_of(right)
+    op = _ADDITION_TABLE.get((left_type, right_type))
     if op is None:
         raise SemanticError(
-            f"Cannot apply '+' to types '{type(left).__name__}' and '{type(right).__name__}'.", pos
+            f"Cannot apply '+' to types '{type_name(left_type)}' and '{type_name(right_type)}'.", pos
         )
     result = op(left, right)
     _check_numeric_overflow(result)
@@ -76,10 +77,11 @@ def add(left: Any, right: Any, pos: Position) -> Any:
 
 
 def subtract(left: Any, right: Any, pos: Position) -> Any:
-    op = _SUBTRACTION_TABLE.get((type_of(left), type_of(right)))
+    left_type, right_type = type_of(left), type_of(right)
+    op = _SUBTRACTION_TABLE.get((left_type, right_type))
     if op is None:
         raise SemanticError(
-            f"Cannot apply '-' to types '{type(left).__name__}' and '{type(right).__name__}'.", pos
+            f"Cannot apply '-' to types '{type_name(left_type)}' and '{type_name(right_type)}'.", pos
         )
     result = op(left, right)
     _check_numeric_overflow(result)
@@ -87,10 +89,11 @@ def subtract(left: Any, right: Any, pos: Position) -> Any:
 
 
 def multiply(left: Any, right: Any, pos: Position) -> Any:
-    promote = _NUMERIC_PROMOTION_TABLE.get((type_of(left), type_of(right)))
+    left_type, right_type = type_of(left), type_of(right)
+    promote = _NUMERIC_PROMOTION_TABLE.get((left_type, right_type))
     if promote is None:
         raise SemanticError(
-            f"Cannot apply '*' to types '{type(left).__name__}' and '{type(right).__name__}'.", pos
+            f"Cannot apply '*' to types '{type_name(left_type)}' and '{type_name(right_type)}'.", pos
         )
     left, right = promote(left, right)
     result = left * right
@@ -99,10 +102,11 @@ def multiply(left: Any, right: Any, pos: Position) -> Any:
 
 
 def divide(left: Any, right: Any, pos: Position) -> Any:
-    op = _DIVISION_TABLE.get((type_of(left), type_of(right)))
+    left_type, right_type = type_of(left), type_of(right)
+    op = _DIVISION_TABLE.get((left_type, right_type))
     if op is None:
         raise SemanticError(
-            f"Cannot apply '/' to types '{type(left).__name__}' and '{type(right).__name__}'.", pos
+            f"Cannot apply '/' to types '{type_name(left_type)}' and '{type_name(right_type)}'.", pos
         )
     if right == 0:
         raise ZeroDivisionError("Division by zero.")
@@ -112,10 +116,11 @@ def divide(left: Any, right: Any, pos: Position) -> Any:
 
 
 def negate(val: Any, pos: Position) -> Any:
+    val_type = type_of(val)
     op = _ARITHMETIC_NEGATION_OPS.get(type(val))
     if op is None:
         raise SemanticError(
-            f"Cannot apply unary '-' to type '{type(val).__name__}'.", pos
+            f"Cannot apply unary '-' to type '{type_name(val_type)}'.", pos
         )
     result = op(val)
     _check_numeric_overflow(result)
@@ -127,7 +132,7 @@ def evaluate_equality(left: Any, right: Any, pos: Position) -> bool:
     if (left_type, right_type) in _EQUALITY_PAIRS or left_type == right_type:
         return left == right
     raise SemanticError(
-        f"Cannot apply '==' to types '{left_type}' and '{right_type}'.", pos
+        f"Cannot apply '==' to types '{type_name(left_type)}' and '{type_name(right_type)}'.", pos
     )
 
 
@@ -148,12 +153,11 @@ def greater_than_or_equal(left: Any, right: Any, pos: Position) -> bool:
 
 
 def _compare(left: Any, right: Any, op_str: str, op, pos: Position) -> bool:
-    promote = _NUMERIC_PROMOTION_TABLE.get((type_of(left), type_of(right)))
+    left_type, right_type = type_of(left), type_of(right)
+    promote = _NUMERIC_PROMOTION_TABLE.get((left_type, right_type))
     if promote is None:
         raise SemanticError(
-            f"Cannot apply '{op_str}' to types '{type(left).__name__}' and '{type(right).__name__}'.", pos
+            f"Cannot apply '{op_str}' to types '{type_name(left_type)}' and '{type_name(right_type)}'.", pos
         )
     left, right = promote(left, right)
     return op(left, right)
-
-
