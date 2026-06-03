@@ -1697,6 +1697,63 @@ class TestExplicitCast(BaseLoonTest):
         """
         self.assertEqual(self.run_and_capture_output(code), "false")
 
+    # --- identity casts ---
+
+    def test_identity_cast_primitives(self):
+        """Casting a primitive to its own type is always legal and returns the same value."""
+        code = """
+        main() {
+            print(42 as int);
+            print(3.14 as float);
+            print(true as bool);
+            print("hello" as string);
+        }
+        """
+        self.assertEqual(self.run_and_capture_output(code), "42\n3.14\ntrue\nhello")
+
+    def test_identity_cast_enum(self):
+        """Casting an enum value to its own enum type is legal."""
+        code = """
+        enum Color { RED, BLUE }
+        main() {
+            c = Color.RED as Color;
+            print(c);
+        }
+        """
+        self.assertEqual(self.run_and_capture_output(code), "RED")
+
+    def test_identity_cast_file(self):
+        """Casting a File to File type is legal."""
+        path = str(self.base / "file.txt")
+        code = f"""
+        main() {{
+            f = File("{path}") as File;
+            print(f is File);
+        }}
+        """
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
+    def test_identity_cast_directory(self):
+        """Casting a Directory to Directory type is legal."""
+        path = str(self.base / "subdir")
+        code = f"""
+        main() {{
+            d = Directory("{path}") as Directory;
+            print(d is Directory);
+        }}
+        """
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
+    def test_identity_cast_fileset(self):
+        """Casting a Fileset to Fileset type is legal."""
+        code = f"""
+        main() {{
+            fs = Fileset("{self.base_str}") as Fileset;
+            print(fs is Fileset);
+        }}
+        """
+        self.assertEqual(self.run_and_capture_output(code), "true")
+
     # --- invalid casts ---
 
     def test_bool_as_int_raises_semantic_error(self):
