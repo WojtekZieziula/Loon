@@ -124,37 +124,26 @@ class TestLoonFilesetProperties(_BaseLoonFSTest):
         self.assertEqual(context.exception.code.item_name, "ValueError")
         self.assertIn("cannot be less than -1", context.exception.msg)
 
-    @patch('interpreter.loon_types.InterpreterConfig.max_scan_depth', 1)
-    def test_fileset_recursion_depth_below_the_limit(self):
-        """
-        Tests if recursion limit is respected (limit is set to 1, user requests depth = 1).
-        """
+    def test_symlink_loop_does_not_cause_infinite_recursion(self):
+        """Fileset scan with max_depth=-1 terminates correctly even with a symlink loop."""
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "file.txt").write_bytes(b"x")
+            subdir = base / "subdir"
+            subdir.mkdir()
+            (subdir / "file2.txt").write_bytes(b"y")
+            (subdir / "loop").symlink_to(base)
 
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}", 1);
-            print(fs.count);
-        }}
-        """
-        output = self.run_and_capture_output(code)
-        self.assertEqual(output, "4")
-
-    @patch('interpreter.loon_types.InterpreterConfig.max_scan_depth', 1)
-    def test_fileset_recursion_limit_exceeded(self):
-        """
-        Tests if recursion limit is respected (limit is set to 1, user requests depth = -1).
-        """
-
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}", -1);
-        }}
-        """
-        with self.assertRaises(LoonError) as context:
-            self.run_script(code)
-
-        self.assertEqual(context.exception.code.item_name, "LimitExceeded")
-        self.assertIn("Maximum directory scanning depth (1)", context.exception.msg)
+            code = f"""
+            main() {{
+                fs = Fileset("{base}", -1);
+                print(fs.count);
+            }}
+            """
+            output = self.run_and_capture_output(code)
+            self.assertEqual(int(output), 4)
 
 
 if __name__ == '__main__':
