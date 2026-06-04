@@ -243,9 +243,7 @@ class TestLoonCore(BaseLoonTest):
         self.run_script(code)
 
     def test_type_mismatch_across_scopes(self):
-        """
-        Assigning a different type to an outer variable inside an inner block should fail.
-        """
+        """Assigning a different type to an outer variable inside an inner block should fail."""
 
         code = """
         main() {
@@ -270,6 +268,26 @@ class TestLoonCore(BaseLoonTest):
         """
         with self.assertRaises(ParseError):
             self.run_script(code)
+
+    def test_break_outside_loop_raises_error(self):
+        code = """
+        main() {
+            break;
+        }
+        """
+        with self.assertRaises(SemanticError) as context:
+            self.run_script(code)
+        self.assertIn("'break' statement must be inside a loop", str(context.exception))
+
+    def test_continue_outside_loop_raises_error(self):
+        code = """
+        main() {
+            continue;
+        }
+        """
+        with self.assertRaises(SemanticError) as context:
+            self.run_script(code)
+        self.assertIn("'continue' statement must be inside a loop", str(context.exception))
 
     # =========================================================================
     # IDENTIFIERS
@@ -626,7 +644,7 @@ class TestLoonCore(BaseLoonTest):
             self.assertEqual(context.exception.code.item_name, "LimitExceeded")
         finally:
             InterpreterConfig.max_recursion_depth = original
-    
+
     # # ===================================================================================
 
     # def test_builtin_argument_type_enforcement(self):
