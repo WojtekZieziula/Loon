@@ -132,8 +132,6 @@ class TestLoonIf(BaseLoonTest):
         """
         self.assertEqual(self.run_and_capture_output(code), "only x")
 
-    # =========================== implicit bool in condition ===========================
-
     def test_if_implicit_bool_nonzero_int(self):
         code = """
         main() {
