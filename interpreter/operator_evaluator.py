@@ -6,14 +6,16 @@ from interpreter.type_system import type_of, type_name
 from config import InterpreterConfig
 
 _ADDITION_TABLE: dict[tuple, callable] = {
-    (BuiltInType.STRING,  BuiltInType.STRING):     lambda l, r: l + r,
-    (BuiltInType.INT,     BuiltInType.INT):        lambda l, r: l + r,
-    (BuiltInType.FLOAT,   BuiltInType.FLOAT):      lambda l, r: l + r,
-    (BuiltInType.INT,     BuiltInType.FLOAT):      lambda l, r: float(l) + r,
-    (BuiltInType.FLOAT,   BuiltInType.INT):        lambda l, r: l + float(r),
-    (BuiltInType.FILESET, BuiltInType.FILESET):    lambda l, r: l + r,
-    (BuiltInType.FILESET, BuiltInType.FILE):       lambda l, r: l + r,
-    (BuiltInType.FILESET, BuiltInType.DIRECTORY):  lambda l, r: l + r,
+    (BuiltInType.STRING,    BuiltInType.STRING):     lambda l, r: l + r,
+    (BuiltInType.INT,       BuiltInType.INT):        lambda l, r: l + r,
+    (BuiltInType.FLOAT,     BuiltInType.FLOAT):      lambda l, r: l + r,
+    (BuiltInType.INT,       BuiltInType.FLOAT):      lambda l, r: float(l) + r,
+    (BuiltInType.FLOAT,     BuiltInType.INT):        lambda l, r: l + float(r),
+    (BuiltInType.FILESET,   BuiltInType.FILESET):    lambda l, r: l + r,
+    (BuiltInType.FILESET,   BuiltInType.FILE):       lambda l, r: l + r,
+    (BuiltInType.FILESET,   BuiltInType.DIRECTORY):  lambda l, r: l + r,
+    (BuiltInType.FILE,      BuiltInType.FILESET):    lambda l, r: r + l,
+    (BuiltInType.DIRECTORY, BuiltInType.FILESET):    lambda l, r: r + l,
 }
 
 _SUBTRACTION_TABLE: dict[tuple, callable] = {
