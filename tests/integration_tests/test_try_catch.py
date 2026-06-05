@@ -267,6 +267,23 @@ class TestTryCatch(BaseLoonTest):
         """
         self.assertEqual(self.run_and_capture_output(code), "value_error")
 
+    def test_duplicate_catch_error_codes_raises_semantic_error(self):
+        """Two catch blocks for the same error code are not allowed."""
+        code = """
+        main() {
+            try {
+                x = 1 / 0;
+            } catch (err == ArithmeticError) {
+                print("first_catch");
+            } catch (err == ArithmeticError) {
+                print("second_catch");
+            }
+        }
+        """
+        with self.assertRaises(SemanticError) as context:
+            self.run_script(code)
+        self.assertIn("ArithmeticError", str(context.exception))
+
     def test_fallback_catches_unmatched_error(self):
         """Fallback catch (err) catches an error when no filtered block matches."""
         code = """
