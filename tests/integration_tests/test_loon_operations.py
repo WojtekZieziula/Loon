@@ -1802,6 +1802,32 @@ class TestExplicitCast(BaseLoonTest):
         with self.assertRaises(SemanticError):
             self.run_script(code)
 
+    def test_error_as_int_raises_semantic_error(self):
+        code = """
+        main() {
+            try { x = 1/0; } catch (err) {
+                y = err as int;
+            }
+        }
+        """
+        with self.assertRaises(SemanticError) as context:
+            self.run_script(code)
+        self.assertIn("Error", str(context.exception))
+        self.assertIn("int", str(context.exception))
+
+    def test_error_as_string_raises_semantic_error(self):
+        code = """
+        main() {
+            try { x = 1/0; } catch (err) {
+                y = err as string;
+            }
+        }
+        """
+        with self.assertRaises(SemanticError) as context:
+            self.run_script(code)
+        self.assertIn("Error", str(context.exception))
+        self.assertIn("string", str(context.exception))
+
 
 if __name__ == '__main__':
     unittest.main()
