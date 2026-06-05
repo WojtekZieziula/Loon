@@ -1,6 +1,6 @@
 from typing import Any
 from parser.syntax_tree import BuiltInType, Position
-from interpreter.loon_types import LoonEnumItem, LoonFile, LoonDirectory, LoonFileset
+from interpreter.loon_types import LoonEnumItem, LoonFile, LoonDirectory, LoonFileset, LoonError
 from interpreter.exceptions import SemanticError
 
 _PYTHON_TO_BUILTIN: dict[type, BuiltInType] = {
@@ -11,6 +11,7 @@ _PYTHON_TO_BUILTIN: dict[type, BuiltInType] = {
     LoonFile:      BuiltInType.FILE,
     LoonDirectory: BuiltInType.DIRECTORY,
     LoonFileset:   BuiltInType.FILESET,
+    LoonError:     BuiltInType.ERROR,
 }
 
 _TYPE_NAMES: dict = {
@@ -21,6 +22,7 @@ _TYPE_NAMES: dict = {
     BuiltInType.FILE:      'File',
     BuiltInType.DIRECTORY: 'Directory',
     BuiltInType.FILESET:   'Fileset',
+    BuiltInType.ERROR:     'Error',
 }
 
 _CAST_TABLE: dict[tuple, callable] = {
@@ -90,6 +92,6 @@ def cast(value: Any, target_type: Any, pos: Position) -> Any:
         if type_of(value) == target_type:
             return value
         raise SemanticError(
-            f"Cannot cast '{type(value).__name__}' to '{target_type}'.", pos
+            f"Cannot cast '{type_name(type_of(value))}' to '{type_name(target_type)}'.", pos
         )
     return converter(value)
