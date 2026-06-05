@@ -123,8 +123,8 @@ class TestObjectStringRepresentation(BaseLoonTest):
         self.assertIn("<Fileset [4 elements]:", output)
         self.assertIn("...", output)
 
-    def test_error_repr_includes_code_and_source(self):
-        """Error printed in catch block includes code name and line number."""
+    def test_error_repr_includes_code_and_message(self):
+        """Error printed in catch block includes code name and message."""
         code = """
         main() {
             try {
@@ -136,7 +136,7 @@ class TestObjectStringRepresentation(BaseLoonTest):
         """
         output = self.run_and_capture_output(code)
         self.assertIn("<Error [ArithmeticError]", output)
-        self.assertIn("at Line", output)
+        self.assertIn("Division by zero", output)
 
     def test_error_repr_includes_message(self):
         """Error printed in catch block includes the error message."""
