@@ -106,5 +106,60 @@ class TestLoonWhile(BaseLoonTest):
         self.assertEqual(self.run_and_capture_output(code), "4")
 
 
+    def test_return_inside_while_exits_function(self):
+        """return inside while loop propagates out of loop and function."""
+        code = """
+        first_over(int limit) int {
+            i = 0;
+            while (true) {
+                i += 1;
+                if (i > limit) { return i; }
+            }
+        }
+        main() {
+            print(first_over(3));
+        }
+        """
+        self.assertEqual(self.run_and_capture_output(code), "4")
+
+    def test_break_only_exits_innermost_loop(self):
+        """break inside nested while only breaks the inner loop."""
+        code = """
+        main() {
+            i = 0;
+            while (i < 3) {
+                j = 0;
+                while (j < 5) {
+                    j += 1;
+                    if (j == 2) { break; }
+                }
+                i += 1;
+            }
+            print(i);
+        }
+        """
+        self.assertEqual(self.run_and_capture_output(code), "3")
+
+    def test_continue_only_affects_innermost_loop(self):
+        """continue inside nested while only skips the current inner iteration."""
+        code = """
+        main() {
+            outer = 0;
+            i = 0;
+            while (i < 3) {
+                i += 1;
+                j = 0;
+                while (j < 3) {
+                    j += 1;
+                    if (j == 2) { continue; }
+                    outer += 1;
+                }
+            }
+            print(outer);
+        }
+        """
+        self.assertEqual(self.run_and_capture_output(code), "6")
+
+
 if __name__ == '__main__':
     unittest.main()

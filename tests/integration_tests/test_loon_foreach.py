@@ -202,6 +202,22 @@ class TestLoonForeach(BaseLoonTest):
         """
         self.assertEqual(self.run_and_capture_output(code), "2")
 
+    def test_return_inside_foreach_exits_function(self):
+        """return inside foreach propagates out of loop and function."""
+        code = f"""
+        find_first_txt(Fileset fs) string {{
+            foreach f in fs {{
+                if (f.ext == ".txt") {{ return f.name; }}
+            }}
+            return "";
+        }}
+        main() {{
+            fs = Fileset("{self.base_str}").filter_files();
+            print(find_first_txt(fs));
+        }}
+        """
+        self.assertEqual(self.run_and_capture_output(code), "a_file")
+
 
 if __name__ == '__main__':
     unittest.main()
