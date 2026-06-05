@@ -548,5 +548,31 @@ class TestLoonFileOperations(_BaseLoonFSTest):
         self.assertEqual(context.exception.code.item_name, "IOError")
 
 
+    def test_allocated_size_falls_back_to_zero_without_st_blocks(self):
+        """On platforms without st_blocks, allocated_size returns 0 with a RuntimeWarning."""
+        import warnings
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import patch, MagicMock
+        from interpreter.loon_types import LoonFile
+
+        with tempfile.TemporaryDirectory() as tmp:
+            p = Path(tmp) / "f.txt"
+            p.write_bytes(b"hello")
+
+            mock_stat = MagicMock(spec=["st_size"])
+            mock_stat.st_size = 5
+
+            with patch.object(Path, "is_file", return_value=True):
+                with patch.object(Path, "stat", return_value=mock_stat):
+                    with warnings.catch_warnings(record=True) as caught:
+                        warnings.simplefilter("always")
+                        f = LoonFile(str(p))
+
+            self.assertEqual(f.size, 5)
+            self.assertEqual(f.allocated_size, 0)
+            self.assertTrue(any(issubclass(w.category, RuntimeWarning) for w in caught))
+
+
 if __name__ == '__main__':
     unittest.main()
