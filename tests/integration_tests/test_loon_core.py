@@ -499,6 +499,18 @@ class TestLoonCore(BaseLoonTest):
             self.run_script(code)
         self.assertIn("missing required argument 'b'", str(context.exception))
 
+    def test_builtin_argument_type_enforcement(self):
+        """Built-in functions enforce correct argument types."""
+        code = """
+        main() {
+            f = File(100);
+        }
+        """
+        with self.assertRaises(SemanticError) as context:
+            self.run_script(code)
+        self.assertIn("expected 'string'", str(context.exception))
+        self.assertIn("got 'int'", str(context.exception))
+
     def test_too_many_arguments_raises_semantic_error(self):
         """Calling a function with too many arguments raises SemanticError."""
         code = """
@@ -605,13 +617,13 @@ class TestLoonCore(BaseLoonTest):
             self.run_script(code)
         self.assertIn("expected 'bool', got 'int'", str(context.exception))
 
-    def test_required_parameter_after_optional_raises_parse_error(self):
-        """A required parameter placed after an optional one raises ParseError."""
+    def test_required_parameter_after_optional_raises_semantic_error(self):
+        """A required parameter placed after an optional one raises SemanticError."""
         code = """
         func(int a, int b = 10, int c) { }
         main() { }
         """
-        with self.assertRaises(ParseError) as context:
+        with self.assertRaises(SemanticError) as context:
             self.run_script(code)
         self.assertIn("Required parameter 'c' cannot follow an optional parameter", str(context.exception))
 
@@ -664,22 +676,6 @@ class TestLoonCore(BaseLoonTest):
             self.assertEqual(context.exception.code.item_name, "LimitExceeded")
         finally:
             InterpreterConfig.max_recursion_depth = original
-
-    # # ===================================================================================
-
-    # def test_builtin_argument_type_enforcement(self):
-    #     """Tests that built-in functions enforce correct argument types."""
-    #     code = """
-    #     main() {
-    #         f = File(100);
-    #     }
-    #     """
-    #     with self.assertRaises(SemanticError) as context:
-    #         self.run_script(code)
-    #     self.assertIn("expected 'string', got 'int'", str(context.exception))
-    
-
-    # # ===================================================================================
 
 
 if __name__ == '__main__':
