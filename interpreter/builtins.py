@@ -48,6 +48,13 @@ def _builtin_fileset(path: str, max_depth: int) -> LoonFileset:
     return LoonFileset(path, max_depth)
 
 
+_BUILTIN_TYPE_NAMES = [
+    ("int",    BuiltInType.INT),
+    ("float",  BuiltInType.FLOAT),
+    ("bool",   BuiltInType.BOOL),
+    ("string", BuiltInType.STRING),
+]
+
 _BUILTIN_NODES = [
     BuiltInFunctionNode("print",     [], _builtin_print),
     BuiltInFunctionNode("input",     [], _builtin_input),
@@ -68,21 +75,6 @@ _ERROR_CODES = [
     ("UnknownError",    99),
 ]
 
-_BUILTIN_TYPE_NAMES = [
-    ("int",    BuiltInType.INT),
-    ("float",  BuiltInType.FLOAT),
-    ("bool",   BuiltInType.BOOL),
-    ("string", BuiltInType.STRING),
-]
-
-
-PROTECTED_BUILTIN_NAMES: frozenset = frozenset(
-    [node.name for node in _BUILTIN_NODES] +
-    [name for name, _ in _BUILTIN_TYPE_NAMES] +
-    [name for name, _ in _ERROR_CODES] +
-    ["Error", "$"]
-)
-
 def register_standard_library(env) -> None:
     for name, builtin_type in _BUILTIN_TYPE_NAMES:
         env.try_add(name, builtin_type)
@@ -95,3 +87,11 @@ def register_standard_library(env) -> None:
         error_enum.add_item(name, val)
         env.try_add(name, error_enum.items[name])
     env.try_add("Error", error_enum)
+
+
+PROTECTED_BUILTIN_NAMES: frozenset = frozenset(
+    [node.name for node in _BUILTIN_NODES] +
+    [name for name, _ in _BUILTIN_TYPE_NAMES] +
+    [name for name, _ in _ERROR_CODES] +
+    ["Error", "$"]
+)
