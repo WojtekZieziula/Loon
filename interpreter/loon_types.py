@@ -3,17 +3,27 @@ import warnings
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, Union
-from config import InterpreterConfig
 import send2trash
 
 _POSIX_BLOCK_SIZE = 512
 _FILESET_REPR_PREVIEW_COUNT = 3
 
+_SUBTRACT_MAP = {
+        'LoonFileset':   lambda other: set(other._elements),
+        'LoonFile':      lambda other: {other.path},
+        'LoonDirectory': lambda other: {other.path},
+    }
+
+_ADD_MAP = {
+    'LoonFileset':   lambda other: (set(other._elements), other._get_elements_sorted()),
+    'LoonFile':      lambda other: ({other.path}, [other]),
+    'LoonDirectory': lambda other: ({other.path}, [other]),
+}
 
 class LoonObject:
     _PROPERTIES: frozenset = frozenset()
     _METHODS: frozenset = frozenset()
-    _DOLLAR_METHODS: dict = {}
+    _DOLLAR_METHODS: frozenset = frozenset()
     _ORDER_METHODS: frozenset = frozenset()
 
     def is_valid_property(self, name: str) -> bool:
@@ -24,7 +34,6 @@ class LoonObject:
 
     def is_valid_method(self, name: str) -> bool:
         return name in type(self)._METHODS
-
 
 class LoonEnum(LoonObject):
     def __init__(self, type_name: str):
@@ -234,8 +243,9 @@ class LoonDirectory(LoonFSObject):
 class LoonFileset(LoonObject):
     _PROPERTIES = frozenset({'count', 'size', 'allocated_size'})
     _METHODS = frozenset({'filter_dirs', 'filter_files', 'first', 'last', 'take_first', 'take_last', 'where', 'order_ascending', 'order_descending', 'each', 'copy_to', 'move_to', 'delete'})
-    _DOLLAR_METHODS = {'where': 0, 'each': 0, 'order_ascending': 0, 'order_descending': 0}
-    _ORDER_METHODS  = frozenset({'order_ascending', 'order_descending'})
+    _DOLLAR_METHODS       = frozenset({'where', 'each', 'order_ascending', 'order_descending'})
+    _BOOL_DOLLAR_METHODS  = frozenset({'where'})
+    _ORDER_DOLLAR_METHODS = frozenset({'order_ascending', 'order_descending'})
 
     def __init__(self, path: str = None, max_depth: int = 0):
         self._elements: dict[str, Union[LoonFile, LoonDirectory]] = {}
@@ -246,21 +256,20 @@ class LoonFileset(LoonObject):
                 raise ValueError(f"max_depth cannot be less than -1 (got {max_depth}).")
             target = Path(path).resolve()
             if target.is_dir():
-                self._scan(target, 0, max_depth)
+                self._scan(target, 0, max_depth, {target})
 
-    def _scan(self, current_dir: Path, current_depth: int, max_depth: int) -> None:
+    def _scan(self, current_dir: Path, current_depth: int, max_depth: int, visited: set) -> None:
         if max_depth != -1 and current_depth > max_depth:
             return
-        if current_depth > InterpreterConfig.max_scan_depth:
-            raise RecursionError(
-                f"Maximum directory scanning depth ({InterpreterConfig.max_scan_depth}) exceeded."
-            )
         for child_path in current_dir.iterdir():
             if child_path.is_file():
                 self._add_element(LoonFile(str(child_path)))
             elif child_path.is_dir():
+                resolved = child_path.resolve()
                 self._add_element(LoonDirectory(str(child_path)))
-                self._scan(child_path, current_depth + 1, max_depth)
+                if resolved not in visited:
+                    visited.add(resolved)
+                    self._scan(child_path, current_depth + 1, max_depth, visited)
 
     def _add_element(self, element: Union[LoonFile, LoonDirectory]) -> None:
         self._elements[element.path] = element
@@ -400,14 +409,8 @@ class LoonFileset(LoonObject):
             result._add_element(elem.delete(permanent))
         return result
 
-    _SUBTRACT_MAP = {
-        'LoonFileset':   lambda other: set(other._elements),
-        'LoonFile':      lambda other: {other.path},
-        'LoonDirectory': lambda other: {other.path},
-    }
-
     def __sub__(self, other: Union['LoonFileset', 'LoonFSObject']) -> 'LoonFileset':
-        get_paths = self._SUBTRACT_MAP.get(type(other).__name__)
+        get_paths = _SUBTRACT_MAP.get(type(other).__name__)
         if get_paths is None:
             return NotImplemented
         paths_to_remove = get_paths(other)
@@ -422,14 +425,8 @@ class LoonFileset(LoonObject):
             result._set_custom_order(remaining)
         return result
 
-    _ADD_MAP = {
-        'LoonFileset':   lambda other: (set(other._elements), other._get_elements_sorted()),
-        'LoonFile':      lambda other: ({other.path}, [other]),
-        'LoonDirectory': lambda other: ({other.path}, [other]),
-    }
-
     def __add__(self, other: Union['LoonFileset', 'LoonFSObject']) -> 'LoonFileset':
-        entry = self._ADD_MAP.get(type(other).__name__)
+        entry = _ADD_MAP.get(type(other).__name__)
         if entry is None:
             return NotImplemented
         right_keys, right_elems = entry(other)
@@ -443,9 +440,9 @@ class LoonFileset(LoonObject):
     def __iter__(self):
         return iter(self._get_elements_sorted())
 
-    def __eq__(self, other) -> bool:
+    def __eq__(self, other):
         if not isinstance(other, LoonFileset):
-            return False
+            return NotImplemented
         return set(self._elements.keys()) == set(other._elements.keys())
 
     def __repr__(self):
