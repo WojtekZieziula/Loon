@@ -78,7 +78,7 @@ def implicit_bool(value: Any, pos: Position) -> bool:
     converter = _CAST_TABLE.get((type(value), BuiltInType.BOOL))
     if converter is None:
         raise SemanticError(
-            f"Type '{type(value).__name__}' cannot be implicitly converted to 'bool'.",
+            f"Type '{type_name(type_of(value))}' cannot be implicitly converted to 'bool'.",
             pos,
         )
     return converter(value)
