@@ -679,8 +679,8 @@ class TestFilesetEqualityOperations(BaseLoonTest):
         """Two empty Filesets from the same path are equal."""
         code = f"""
         main() {{
-            empty1 = Fileset("{self.base_str}").where(false);
-            empty2 = Fileset("{self.base_str}").where(false);
+            empty1 = Fileset("{self.base_str}").where($.path != $.path);
+            empty2 = Fileset("{self.base_str}").where($.path != $.path);
             print(empty1 == empty2);
         }}
         """
@@ -691,7 +691,7 @@ class TestFilesetEqualityOperations(BaseLoonTest):
         with tempfile.TemporaryDirectory() as other_dir:
             code = f"""
             main() {{
-                empty1 = Fileset("{self.base_str}").where(false);
+                empty1 = Fileset("{self.base_str}").where($.path != $.path);
                 empty2 = Fileset("{other_dir}");
                 print(empty1 == empty2);
             }}
@@ -775,7 +775,7 @@ class TestFilesetSetOperations(BaseLoonTest):
         code = f"""
         main() {{
             fs = Fileset("{self.base_str}");
-            empty = fs.where(false);
+            empty = fs.where($.path != $.path);
             result = empty + fs;
             print(result.count);
             print(result == fs);
@@ -788,7 +788,7 @@ class TestFilesetSetOperations(BaseLoonTest):
         code = f"""
         main() {{
             fs = Fileset("{self.base_str}").filter_files();
-            empty = Fileset("{self.base_str}").filter_files().where(false);
+            empty = Fileset("{self.base_str}").filter_files().where($.path != $.path);
             result = fs + empty;
             print(result.count);
         }}
@@ -828,7 +828,7 @@ class TestFilesetSetOperations(BaseLoonTest):
         code = f"""
         main() {{
             fs = Fileset("{self.base_str}").filter_files();
-            empty = fs.where(false);
+            empty = fs.where($.path != $.path);
             result = fs - empty;
             print(result.count);
         }}
@@ -1399,7 +1399,7 @@ class TestUnaryOperators(BaseLoonTest):
     def test_not_empty_fileset_returns_true(self):
         code = f"""
         main() {{
-            empty = Fileset("{self.base_str}").where(false);
+            empty = Fileset("{self.base_str}").where($.path != $.path);
             print(!empty);
         }}
         """
@@ -1691,7 +1691,7 @@ class TestExplicitCast(BaseLoonTest):
     def test_empty_fileset_as_bool(self):
         code = f"""
         main() {{
-            empty = Fileset("{self.base_str}").where(false);
+            empty = Fileset("{self.base_str}").where($.path != $.path);
             print(empty as bool);
         }}
         """
