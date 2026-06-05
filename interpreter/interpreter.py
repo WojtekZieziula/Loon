@@ -78,6 +78,7 @@ class InterpreterVisitor(Visitor):
                 raise SemanticError(
                     f"Redefinition of built-in identifier: '{func_name}'.", func_node.position
                 )
+            self._validate_parameter_order(func_node)
 
         target_function_node = self.environment.get(self.entry_function_name)
         if target_function_node is None:
@@ -90,6 +91,17 @@ class InterpreterVisitor(Visitor):
             return target_function_node.accept(self)
         finally:
             self.environment.pop_call_context()
+
+    def _validate_parameter_order(self, func_node) -> None:
+        seen_default = False
+        for param in func_node.parameters:
+            if param.default_value is not None:
+                seen_default = True
+            elif seen_default:
+                raise SemanticError(
+                    f"Required parameter '{param.name}' cannot follow an optional parameter.",
+                    param.position,
+                )
 
     def _convert_cli_args(self, func_node: FunctionDeclaration, raw_args: list[str]) -> list:
         if len(raw_args) > len(func_node.parameters):
@@ -111,6 +123,12 @@ class InterpreterVisitor(Visitor):
                     f"Cannot convert '{raw}' to '{type_name(param_type)}' for parameter '{param_node.name}'."
                 )
         return converted
+
+    def visit_BuiltInTypeNode(self, node) -> Any:
+        return node.type
+
+    def visit_CustomTypeNode(self, node) -> str:
+        return node.name
 
     def visit_EnumDeclaration(self, node) -> LoonEnum:
         loon_enum = LoonEnum(node.name)
@@ -137,12 +155,6 @@ class InterpreterVisitor(Visitor):
             )
 
         return fun_context.return_value
-    
-    def visit_BuiltInTypeNode(self, node) -> Any:
-        return node.type
-
-    def visit_CustomTypeNode(self, node) -> str:
-        return node.name
 
     def _bind_parameters(self, node: Any, context) -> None:
         args = context.arguments
@@ -306,21 +318,21 @@ class InterpreterVisitor(Visitor):
                 f"got: {', '.join(sorted(names))}.",
                 node.position,
             )
-        aliases = [cb.error_alias for cb in node.catch_blocks if cb.error_alias is not None]
-        seen = set()
-        for alias in aliases:
-            if alias in seen:
-                raise SemanticError(
-                    f"Duplicate error code '{alias}' in 'catch' blocks.",
-                    node.position,
-                )
-            seen.add(alias)
+        seen_aliases = set()
         for i, catch_block in enumerate(node.catch_blocks):
-            if catch_block.error_alias is None and i < len(node.catch_blocks) - 1:
-                raise SemanticError(
-                    "A fallback 'catch' block (without '==') must be the last catch block.",
-                    catch_block.position,
-                )
+            if catch_block.error_alias is None:
+                if i < len(node.catch_blocks) - 1:
+                    raise SemanticError(
+                        "A fallback 'catch' block (without '==') must be the last catch block.",
+                        catch_block.position,
+                    )
+            else:
+                if catch_block.error_alias in seen_aliases:
+                    raise SemanticError(
+                        f"Duplicate error code '{catch_block.error_alias}' in 'catch' blocks.",
+                        node.position,
+                    )
+                seen_aliases.add(catch_block.error_alias)
 
     def visit_CatchBlock(self, node) -> bool:
         loon_error = self._caught_error
@@ -520,9 +532,9 @@ class InterpreterVisitor(Visitor):
                 f"got {len(node.arguments)}.", node.position
             )
         [dollar_expr] = node.arguments
-        if node.method_name in type(obj)._ORDER_METHODS:
+        if node.method_name in type(obj)._ORDER_DOLLAR_METHODS:
             return [partial(self._eval_order_key, dollar_expr, node.position)]
-        if node.method_name in type(obj)._BOOL_METHODS:
+        if node.method_name in type(obj)._BOOL_DOLLAR_METHODS:
             return [partial(self._eval_bool_predicate, dollar_expr, node.position)]
         return [partial(self._eval_with_dollar, dollar_expr)]
 
