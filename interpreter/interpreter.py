@@ -14,7 +14,7 @@ from interpreter.operator_evaluator import (
 from interpreter.type_system import type_of, type_name, matches_type, require_type, implicit_bool, cast
 from interpreter.loon_types import LoonObject, LoonEnum, LoonError
 from interpreter.exceptions import SemanticError
-from interpreter.builtins import BuiltInFunctionNode, register_standard_library
+from interpreter.builtins import BuiltInFunctionNode, register_standard_library, PROTECTED_BUILTIN_NAMES
 
 
 _CLI_CONVERTERS: dict[BuiltInType, callable] = {
@@ -54,6 +54,10 @@ class InterpreterVisitor(Visitor):
             self._raise_runtime_error("ValueError", str(e), pos)
         except TypeError as e:
             raise SemanticError(str(e), pos)
+        except (LoonError, SemanticError):
+            raise
+        except Exception as e:
+            self._raise_runtime_error("UnknownError", str(e), pos)
 
     def _raise_runtime_error(self, code_name: str, msg: str, pos: Position = None) -> NoReturn:
         code_item = self.environment.get(code_name)
@@ -88,6 +92,10 @@ class InterpreterVisitor(Visitor):
             self.environment.pop_call_context()
 
     def _convert_cli_args(self, func_node: FunctionDeclaration, raw_args: list[str]) -> list:
+        if len(raw_args) > len(func_node.parameters):
+            raise SemanticError(
+                f"Function '{func_node.name}' expects {len(func_node.parameters)} argument(s), got {len(raw_args)}."
+            )
         converted = []
         for raw, param_node in zip(raw_args, func_node.parameters):
             param_type = param_node.type_node.accept(self)
@@ -174,12 +182,14 @@ class InterpreterVisitor(Visitor):
     def visit_Block(self, node) -> None:
         context = self.environment.get_call_context()
         vars_before = context.get_variable_names()
-        for stmt in node.statements:
-            stmt.accept(self)
-            if context.should_return or context.should_break or context.should_continue:
-                break
-        for var in (context.get_variable_names() - vars_before):
-            context.remove_variable(var)
+        try:
+            for stmt in node.statements:
+                stmt.accept(self)
+                if context.should_return or context.should_break or context.should_continue:
+                    break
+        finally:
+            for var in (context.get_variable_names() - vars_before):
+                context.remove_variable(var)
 
     def visit_IfStatement(self, node) -> None:
         if implicit_bool(node.condition.accept(self), node.position):
@@ -296,6 +306,15 @@ class InterpreterVisitor(Visitor):
                 f"got: {', '.join(sorted(names))}.",
                 node.position,
             )
+        aliases = [cb.error_alias for cb in node.catch_blocks if cb.error_alias is not None]
+        seen = set()
+        for alias in aliases:
+            if alias in seen:
+                raise SemanticError(
+                    f"Duplicate error code '{alias}' in 'catch' blocks.",
+                    node.position,
+                )
+            seen.add(alias)
         for i, catch_block in enumerate(node.catch_blocks):
             if catch_block.error_alias is None and i < len(node.catch_blocks) - 1:
                 raise SemanticError(
@@ -329,6 +348,14 @@ class InterpreterVisitor(Visitor):
     def _assign_variable(self, node, value: Any) -> Any:
         if not isinstance(node.left, IdentifierExpression):
             raise SemanticError("L-Value violation: left side must be a variable.", node.position)
+        if node.left.name in PROTECTED_BUILTIN_NAMES:
+            raise SemanticError(
+                f"Cannot assign to built-in identifier '{node.left.name}'.", node.position
+            )
+        if self.environment.get(node.left.name) is not None:
+            raise SemanticError(
+                f"Cannot assign to '{node.left.name}': name is already used by a function or enum.", node.position
+            )
         context = self.environment.get_call_context()
         existing = context.get_variable(node.left.name)
         if existing is not None:
@@ -495,7 +522,13 @@ class InterpreterVisitor(Visitor):
         [dollar_expr] = node.arguments
         if node.method_name in type(obj)._ORDER_METHODS:
             return [partial(self._eval_order_key, dollar_expr, node.position)]
+        if node.method_name in type(obj)._BOOL_METHODS:
+            return [partial(self._eval_bool_predicate, dollar_expr, node.position)]
         return [partial(self._eval_with_dollar, dollar_expr)]
+
+    def _eval_bool_predicate(self, expr_node, pos: Position, element) -> bool:
+        result = self._eval_with_dollar(expr_node, element)
+        return implicit_bool(result, pos)
 
     def _eval_with_dollar(self, expr_node, element) -> Any:
         context = self.environment.get_call_context()
