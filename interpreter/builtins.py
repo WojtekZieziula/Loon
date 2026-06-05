@@ -68,8 +68,25 @@ _ERROR_CODES = [
     ("UnknownError",    99),
 ]
 
+_BUILTIN_TYPE_NAMES = [
+    ("int",    BuiltInType.INT),
+    ("float",  BuiltInType.FLOAT),
+    ("bool",   BuiltInType.BOOL),
+    ("string", BuiltInType.STRING),
+]
+
+
+PROTECTED_BUILTIN_NAMES: frozenset = frozenset(
+    [node.name for node in _BUILTIN_NODES] +
+    [name for name, _ in _BUILTIN_TYPE_NAMES] +
+    [name for name, _ in _ERROR_CODES] +
+    ["Error", "$"]
+)
 
 def register_standard_library(env) -> None:
+    for name, builtin_type in _BUILTIN_TYPE_NAMES:
+        env.try_add(name, builtin_type)
+
     for node in _BUILTIN_NODES:
         env.try_add(node.name, node)
 
