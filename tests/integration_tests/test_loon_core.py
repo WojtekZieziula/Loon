@@ -369,6 +369,26 @@ class TestLoonCore(BaseLoonTest):
             self.run_script(code)
         self.assertIn("built-in identifier", str(context.exception))
 
+    def test_dollar_outside_dollar_expression_raises_semantic_error(self):
+        code = f"""
+        main() {{
+            x = $;
+        }}
+        """
+        with self.assertRaises(SemanticError) as context:
+            self.run_script(code)
+        self.assertIn("dollar expression", str(context.exception))
+
+    def test_dollar_property_outside_dollar_expression_raises_semantic_error(self):
+        code = f"""
+        main() {{
+            x = $.size;
+        }}
+        """
+        with self.assertRaises(SemanticError) as context:
+            self.run_script(code)
+        self.assertIn("dollar expression", str(context.exception))
+
     def test_enum_named_as_existing_function_raises_parse_error(self):
         """Defining an enum with the same name as an existing function raises ParseError."""
         code = """
