@@ -52,54 +52,41 @@ class _BaseLoonFSTest(BaseLoonTest):
         self.test_dir.cleanup()
 
 
-@unittest.skip("Disk modifying methods are not yet implemented")
-class TestLoonFSOperations(BaseLoonTest):
-    def test_copy_to(self):
-        # TODO: Test .copy_to() for File, Directory, and Fileset
-        pass
-        
-    def test_move_to(self):
-        # TODO: Test .move_to() and verify original files are deleted
-        pass
-        
-    def test_delete(self):
-        # TODO: Test .delete() for File, Directory, and Fileset
-        pass
-        
-    def test_rename(self):
-        # TODO: Test .rename() and verify ValueError on bad names (with slashes)
-        pass
-        
-    def test_fileset_sorting_methods(self):
-        # TODO: Test .order_by() and .order_descending() logic, verify return of a new set
-        pass
-        
-    def test_fileset_filtering_methods(self):
-        # TODO: Test .filter_files(), .filter_dirs(), and .where() expressions with '$'
-        pass
-        
-    def test_fileset_set_operators(self):
-        # TODO: Test +, -, +=, -= for adding/removing Filesets, Files, and Directories
-        pass
-
-
 class TestLoonFSErrorConditions(_BaseLoonFSTest):
 
+    @staticmethod
+    def _partial_copytree(src, dst, **kwargs):
+        dst_path = Path(dst)
+        dst_path.mkdir(parents=True, exist_ok=True)
+        first_file = next((p for p in Path(src).iterdir() if p.is_file()), None)
+        if first_file:
+            shutil.copy2(str(first_file), str(dst_path / first_file.name))
+        raise OSError("Simulated disk full")
+
+    @staticmethod
+    def _partial_move(src, dst, **kwargs):
+        src_path = Path(src)
+        dst_path = Path(dst)
+        if src_path.is_dir():
+            dst_path.mkdir(parents=True, exist_ok=True)
+            first_file = next((p for p in src_path.iterdir() if p.is_file()), None)
+            if first_file:
+                os.rename(str(first_file), str(dst_path / first_file.name))
+            raise OSError("Simulated disk full")
+        os.rename(src, dst)
+
+    @staticmethod
+    def _partial_rmtree(path, **kwargs):
+        path_obj = Path(path)
+        first_file = next((p for p in path_obj.rglob("*") if p.is_file()), None)
+        if first_file:
+            first_file.unlink()
+        raise OSError("Simulated I/O error")
+
     def test_directory_copy_to_is_not_atomic(self):
-        """
-        copy_to() is not atomic: files already copied before a failure remain at the destination.
-        Simulates a mid-operation disk full error by patching shutil.copytree.
-        """
+        """copy_to() leaves partial state on mid-operation failure."""
         dest = self.base_str + "/dest"
         Path(dest).mkdir()
-
-        def partial_copytree(src, dst, **kwargs):
-            dst_path = Path(dst)
-            dst_path.mkdir(parents=True, exist_ok=True)
-            first_file = next((p for p in Path(src).iterdir() if p.is_file()), None)
-            if first_file:
-                shutil.copy2(str(first_file), str(dst_path / first_file.name))
-            raise OSError("Simulated disk full")
 
         code = f"""
         main() {{
@@ -107,36 +94,20 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
             d.copy_to("{dest}");
         }}
         """
-        with patch('shutil.copytree', side_effect=partial_copytree):
-            with self.assertRaises(LoonError) as ctx:
+        with patch('shutil.copytree', side_effect=self._partial_copytree):
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
 
-        self.assertEqual(ctx.exception.code.item_name, "IOError")
+        self.assertEqual(context.exception.code.item_name, "IOError")
         dest_subdir = Path(dest) / "subdir"
-        self.assertTrue(dest_subdir.exists(), "Destination directory was partially created before failure.")
+        self.assertTrue(dest_subdir.exists())
         copied_files = [p for p in dest_subdir.iterdir() if p.is_file()]
-        self.assertEqual(len(copied_files), 1, "Exactly one file should remain at destination after partial failure.")
+        self.assertEqual(len(copied_files), 1)
 
     def test_directory_move_to_is_not_atomic(self):
-        """
-        move_to() is not atomic: files moved before a failure remain at the destination,
-        and the source is left in a partially modified state.
-        Simulates a mid-operation failure by patching shutil.move.
-        """
+        """move_to() leaves partial state at destination and source on mid-operation failure."""
         dest = self.base_str + "/dest"
         Path(dest).mkdir()
-        original_move = shutil.move
-
-        def partial_move(src, dst, **kwargs):
-            src_path = Path(src)
-            dst_path = Path(dst)
-            if src_path.is_dir():
-                dst_path.mkdir(parents=True, exist_ok=True)
-                first_file = next((p for p in src_path.iterdir() if p.is_file()), None)
-                if first_file:
-                    original_move(str(first_file), str(dst_path / first_file.name))
-                raise OSError("Simulated disk full")
-            return original_move(src, dst, **kwargs)
 
         code = f"""
         main() {{
@@ -144,29 +115,19 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
             d.move_to("{dest}");
         }}
         """
-        with patch('shutil.move', side_effect=partial_move):
-            with self.assertRaises(LoonError) as ctx:
+        with patch('shutil.move', side_effect=self._partial_move):
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
 
-        self.assertEqual(ctx.exception.code.item_name, "IOError")
+        self.assertEqual(context.exception.code.item_name, "IOError")
         dest_subdir = Path(dest) / "subdir"
-        self.assertTrue(dest_subdir.exists(), "Destination directory was created before failure.")
+        self.assertTrue(dest_subdir.exists())
         moved_files = [p for p in dest_subdir.iterdir() if p.is_file()]
-        self.assertEqual(len(moved_files), 1, "Exactly one file should have been moved before failure.")
-        self.assertTrue(self.subdir.exists(), "Source directory should still exist after partial move.")
+        self.assertEqual(len(moved_files), 1)
+        self.assertTrue(self.subdir.exists())
 
     def test_directory_delete_is_not_atomic(self):
-        """
-        delete() is not atomic: files deleted before a failure do not reappear.
-        Simulates a mid-operation failure by patching shutil.rmtree.
-        """
-        def partial_rmtree(path, **kwargs):
-            path_obj = Path(path)
-            first_file = next((p for p in path_obj.rglob("*") if p.is_file()), None)
-            if first_file:
-                first_file.unlink()
-            raise OSError("Simulated I/O error")
-
+        """delete() leaves partial state - already deleted files don't reappear on failure."""
         total_files_before = sum(1 for p in self.subdir.rglob("*") if p.is_file())
 
         code = f"""
@@ -175,16 +136,14 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
             d.delete(true);
         }}
         """
-        with patch('shutil.rmtree', side_effect=partial_rmtree):
-            with self.assertRaises(LoonError) as ctx:
+        with patch('shutil.rmtree', side_effect=self._partial_rmtree):
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
 
-        self.assertEqual(ctx.exception.code.item_name, "IOError")
-        self.assertTrue(self.subdir.exists(), "Source directory should still exist after partial delete.")
+        self.assertEqual(context.exception.code.item_name, "IOError")
+        self.assertTrue(self.subdir.exists())
         remaining_files = sum(1 for p in self.subdir.rglob("*") if p.is_file())
-        self.assertLess(remaining_files, total_files_before, "Some files should have been deleted before failure.")
-
-    # --- permission errors: File ---
+        self.assertLess(remaining_files, total_files_before)
 
     @unittest.skipIf(os.getuid() == 0, "Cannot test permissions as root.")
     def test_file_create_fails_on_permission_denied(self):
@@ -199,9 +158,9 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 f.create();
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(protected), 0o755)
 
@@ -218,9 +177,9 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 f.copy_to("{readonly_dest}");
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(readonly_dest), 0o755)
 
@@ -237,9 +196,9 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 f.move_to("{readonly_dest}");
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(readonly_dest), 0o755)
 
@@ -258,9 +217,9 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 f.rename("renamed.txt");
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(protected), 0o755)
 
@@ -279,13 +238,11 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 f.delete(true);
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(protected), 0o755)
-
-    # --- permission errors: Directory ---
 
     @unittest.skipIf(os.getuid() == 0, "Cannot test permissions as root.")
     def test_directory_create_fails_on_permission_denied(self):
@@ -300,9 +257,9 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 d.create();
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(protected), 0o755)
 
@@ -319,9 +276,9 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 d.copy_to("{readonly_dest}");
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(readonly_dest), 0o755)
 
@@ -338,9 +295,9 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 d.move_to("{readonly_dest}");
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(readonly_dest), 0o755)
 
@@ -359,9 +316,9 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 d.rename("renamed_dir");
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(protected), 0o755)
 
@@ -380,9 +337,9 @@ class TestLoonFSErrorConditions(_BaseLoonFSTest):
                 d.delete(true);
             }}
             """
-            with self.assertRaises(LoonError) as ctx:
+            with self.assertRaises(LoonError) as context:
                 self.run_script(code)
-            self.assertEqual(ctx.exception.code.item_name, "PermissionError")
+            self.assertEqual(context.exception.code.item_name, "PermissionError")
         finally:
             os.chmod(str(protected), 0o755)
 
