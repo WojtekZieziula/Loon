@@ -1,0 +1,49 @@
+init() {
+    fs = Fileset("./sample_file_tree", -1);
+    try {
+        fs.copy_to("example");
+    } catch (error) {
+        print("Failed to create example directory: ", error.msg);
+    }
+}
+
+cleanup() {
+    fs = Fileset("example", -1);
+    try {
+        fs.delete();
+    } catch (err == PermissionError) {
+        print("Failed to cleanup example directory: ", err.msg);
+    }
+}
+
+analyze() {
+    example_fileset = Fileset("example", -1);
+        
+    if (!example_fileset) {
+        print("Fileset is empty");
+        return;
+    }
+
+    files = example_fileset.filter_files();
+    dirs = example_fileset.filter_dirs();
+    
+    print("Total directories: ", dirs.count);
+    print("Total files: ", files.count);
+    
+    logs = files.where($.ext == ".log");
+    texts = files.where($.ext == ".txt");
+    others = example_fileset - logs - texts;
+
+    print("Total logs: ", logs.count);
+    print("Total txts: ", texts.count);
+    print("Others: ", others.count);
+
+    top_3_largest = files.order_descending($.size).take_first(3);
+    counter = 1;
+
+    print("3 largest files:");
+    foreach file in top_3_largest {
+        print(counter, ". ", file);
+        counter += 1;
+    }
+}
