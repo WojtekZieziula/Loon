@@ -19,7 +19,7 @@
 * Interpreter zrealizowany w języku Python, oparty na potoku przetwarzania: StreamReader -> Lexer -> Parser -> Interpreter.
 * Całkowita niemutowalność reprezentacji danych w pamięci (zmiennych i obiektów) w celu zapobiegania ukrytym efektom ubocznym wewnątrz logiki skryptu (np. niejawnej modyfikacji oryginalnego zbioru plików wewnątrz funkcji).
 * Bezwzględne przerywanie skryptu w przypadku nieobsłużonych błędów (np. brak uprawnień do pliku).
-* Optymalizacja zużycia pamięci poprzez przekazywanie typów złożonych przez referencję oraz realizację kolekcji w oparciu o zbiory uporządkowane (Tree Sets), co gwarantuje natychmiastowy i deterministyczny, alfabetyczny porządek obiektów (na podstawie pełnej ścieżki).
+* Optymalizacja zużycia pamięci poprzez przekazywanie typów złożonych przez referencję oraz realizację kolekcji w oparciu o słownik indeksowany absolutną ścieżką pliku, co gwarantuje unikalność elementów i deterministyczny, alfabetyczny porządek iteracji.
 * Standaryzacja komunikatów o błędach za pomocą wbudowanego, niemutowalnego obiektu `Error` oraz globalnych literałów wyliczeniowych (np. `IOError`, `ValueError`). Każdy błąd musi informować użytkownika o dokładnej lokalizacji problemu (numer linii i kolumny), źródle awarii oraz jasno precyzować naturę usterki.
 * Precyzyjne raportowanie błędów leksykalnych i składniowych z dokładnym wskazaniem ich lokalizacji w kodzie źródłowym (numer linii i kolumny). Wykrycie nieprawidłowości na etapie budowy drzewa natychmiastowo przerywa analizę.
 * Dynamiczna weryfikacja semantyczna - wszelkie błędy takie jak odwołania do niezadeklarowanych zmiennych czy błędne wywołania funkcji są natychmiastowo wyłapywane w trakcie ewaluacji kodu przez interpreter, co skutkuje bezpiecznym przerwaniem działania skryptu.
@@ -141,7 +141,7 @@ Język operuje na 9 podstawowych typach danych:
         ```
 * Należy pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone oraz wyliczeniowe) są **niemutowalne**:
     * **Typy proste:** Operacja przypisania nowej wartości polega na wygenerowaniu w pamięci zupełnie nowego obiektu i przepięciu do niego referencji zmiennej.
-    * **Typy złożone i wyliczeniowe:** Atrybuty obiektów `File`, `Directory` oraz `Error` są właściwościami wyłącznie do odczytu. Wartości wyliczeniowe po zainicjowaniu nie mogą być modyfikowane. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz wywoływanie metod filtrujących) co do zasady generują i zwracają **zupełnie nowy obiekt zbioru**, pozostawiając oryginalną kolekcję nienaruszoną w pamięci. **Wyjątkiem** jest sytuacja, w której operacja nie zmienia stanu faktycznego kolekcji (np. próba dodania pliku, który już znajduje się w zbiorze, lub odjęcia pliku, którego w nim nie ma). W ramach optymalizacji pamięciowej, interpreter zwraca wtedy referencję do oryginalnego, niemutowalnego obiektu `Fileset`.
+    * **Typy złożone i wyliczeniowe:** Atrybuty obiektów `File`, `Directory` oraz `Error` są właściwościami wyłącznie do odczytu. Wartości wyliczeniowe po zainicjowaniu nie mogą być modyfikowane. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz wywoływanie metod filtrujących) co do zasady generują i zwracają **zupełnie nowy obiekt zbioru**, pozostawiając oryginalną kolekcję nienaruszoną w pamięci. **Wyjątkiem** jest sytuacja, w której operacja nie zmienia stanu faktycznego kolekcji (np. próba dodania pliku, który już znajduje się w zbiorze, lub odjęcia pliku, którego w nim nie ma). W ramach optymalizacji, interpreter zwraca wtedy referencję do oryginalnego, niemutowalnego obiektu `Fileset`.
 
 #### 2.3. Zasięg widoczności i przykrywanie zmiennych
 
@@ -175,7 +175,7 @@ Język obsługuje komentarze jednolinijkowe rozpoczynające się od znaku `#`. A
 Nazwy zmiennych, typów oraz funkcji podlegają rygorystycznym regułom. Naruszenie tych zasad jest wyłapywane na różnych etapach przetwarzania kodu, w zależności od natury błędu:
 
 * Identyfikator może składać się wyłącznie z małych i wielkich liter alfabetu angielskiego (`a-z`, `A-Z`), cyfr (`0-9`) oraz znaku podkreślenia (`_`). Użycie niedozwolonego znaku (np. `@`, `&`) skutkuje **błędem leksykalnym**.
-* Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i prowadzi do **błędu leksykalnego**.
+* Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i generuje błąd (leksykalny dla znaku `_`, składniowy dla cyfry).
 * Maksymalna długość identyfikatora wynosi **255 znaków**. Przekroczenie tego limitu jest wykrywane na etapie budowy tokenów i generuje **błąd leksykalny**.
 * Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
 * Identyfikator nie może być zarezerwowanym słowem kluczowym (`if`, `elif`, `else`, `while`, `foreach`, `in`, `break`, `continue`, `return`, `and`, `or`, `as`, `is`, `enum`). Próba ich użycia jako nazwy zmiennej wygeneruje **błąd składniowy**.
@@ -344,10 +344,17 @@ Aby zapewnić elastyczność, język obsługuje **parametry opcjonalne z wartoś
     }
     
     # Poprawne wywołania tej samej funkcji:
-    f1 = scan_configs("/etc/app");                           # include_hidden = false, max_depth = 1
-    f2 = scan_configs("/home/user", true);                   # include_hidden = true,  max_depth = 1
-    f3 = scan_configs("/var/log", true, 5);                  # include_hidden = true, max_depth = 5
-    f4 = scan_configs("/home/user", 3);                      # Błąd semantyczny - niezgodność typów (oczekiwano bool)
+    f1 = scan_configs("/etc/app");
+    # include_hidden = false, max_depth = 1
+    
+    f2 = scan_configs("/home/user", true);
+    # include_hidden = true,  max_depth = 1
+    
+    f3 = scan_configs("/var/log", true, 5);
+    # include_hidden = true, max_depth = 5
+    
+    f4 = scan_configs("/home/user", 3);
+    # Błąd semantyczny - niezgodność typów (oczekiwano bool)
     ```
     
 ---
@@ -374,7 +381,7 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
             * Zbiór domyślny (alfabetyczny): `<Fileset [15 elements]: "/app/a.log", "/app/b.log", "/app/c.log", ...>`
             * Zbiór po użyciu `.order_descending()`: `<Fileset [15 elements]: "/app/huge_video.mp4", "/app/database.tar.gz", "/app/archive.zip", ...>`
             * Pusty zbiór: `<Fileset [empty]>`
-        * Typ `Error` rzutowany jest do formatu zawierającego kod, źródło (numer linii) oraz wiadomość, np: `<Error [IOError] at Line 42: Access denied>` lub `<Error [PermissionError] at Line 12: Permission denied>`.
+        * Typ `Error` rzutowany jest do formatu zawierającego kod oraz wiadomość, np: `<Error [IOError]: Access denied>` lub `<Error [PermissionError]: Permission denied>`.
         * Wartości wyliczeniowe rzutowane są bezpośrednio na swoją dokładną nazwę tekstową (np. `"IOError"` lub `"CRITICAL"`).
 
 #### 5.2. Konstruktory typów złożonych
@@ -432,6 +439,8 @@ Użycie wyrażenia niezawierającego symbolu `$` jest również semantycznie pop
     * Jeśli `destination_path` wskazuje na ścieżkę, pod którą na dysku istnieje już fizyczny plik (a nie katalog), interpreter przerywa działanie i generuje błąd czasu wykonania `IOError`.
 * `.move_to(string destination_path)` -> Działa analogicznie do `.copy_to()`, ale fizycznie przenosi oryginalne obiekty do nowej lokalizacji. Zwraca nowy obiekt `Fileset` zawierający elementy pod nowymi lokalizacjami.
 * `.delete(bool permanent = false)` -> Domyślnie przenosi wszystkie elementy zbioru do systemowego kosza. Jeśli flaga `permanent == true`, elementy zostaną bezpowrotnie usunięte z dysku. Zwraca nowy obiekt `Fileset` będący snapshotem stanu po usunięciu. Przed wykonaniem operacji interpreter weryfikuje istnienie wszystkich elementów - jeśli którykolwiek nie istnieje, operacja zostaje przerwana bez usunięcia czegokolwiek (`IOError`).
+
+**Uwaga:** Metody operacyjne (`copy_to`, `move_to`, `delete`) **nie są transakcyjne**. W przypadku błędu w trakcie wykonywania operacji na zbiorze zawierającym wiele elementów (np. awaria dysku w połowie kopiowania), część elementów może zostać przetworzona, a pozostałe nie. Interpreter nie zapewnia automatycznego wycofania częściowo wykonanych operacji.
 
 #### 5.4. Metody obiektów File i Directory
 
@@ -756,13 +765,13 @@ Język standaryzuje błędy czasu wykonania za pomocą 6 wbudowanych literałów
 * Interpreter jest aplikacją konsolową. Aby wykonać logikę zawartą w skrypcie, użytkownik musi wywołać interpreter, wskazując plik źródłowy, nazwę funkcji (stanowiącą punkt wejścia) oraz ewentualne argumenty, które ta funkcja przyjmuje.
 
 *Format wywołania:*
-`python interpreter.py <plik.loon> <nazwa_funkcji> [argument1] [argument2] ...`
+`python3 main.py <plik.loon> <nazwa_funkcji> [argument1] [argument2] ...`
 
 *Przykłady uruchomienia:*
 * Uruchomienie funkcji `cleanup_logs` z argumentem ścieżki:
-  `python interpreter.py tasks.loon cleanup_logs "/var/log/app"`
+  `python3 main.py tasks.loon cleanup_logs "/var/log/app"`
 * Uruchomienie bezargumentowej funkcji `show_help`:
-  `python interpreter.py tasks.loon show_help`
+  `python3 main.py tasks.loon show_help`
 
 * Jeśli użytkownik uruchomi interpreter podając wyłącznie ścieżkę do pliku `.loon` (bez wskazania punktu wejścia), program nie wykona żadnego kodu. Zamiast tego przeanalizuje plik i wypisze na standardowe wyjście czytelną listę wszystkich dostępnych w skrypcie funkcji wraz z ich sygnaturami (typami przyjmowanych parametrów oraz typem zwracanym).
 
@@ -780,9 +789,9 @@ Functions defined in tasks.loon:
 * Ze względu na specyfikę wiersza poleceń systemu operacyjnego, funkcje wywoływane bezpośrednio z konsoli mogą przyjmować wyłącznie argumenty wbudowanych typów prostych (`string`, `int`, `float`, `bool`). Wszystkie argumenty przekazywane przy uruchamianiu skryptu są mapowane na parametry wywoływanej funkcji ściśle pozycyjnie (kolejno od lewej do prawej). Z tego względu, w przypadku funkcji posiadających parametry opcjonalne (z wartościami domyślnymi), pominięcie jednego z nich wymaga pominięcia również wszystkich kolejnych.
 * Argumenty przekazane w konsoli jako tekst są automatycznie rzutowane przez interpreter na typy zgodne z sygnaturą wywoływanej funkcji (np. argument `"15"` zostanie rzutowany na `int`, jeśli funkcja takiego oczekuje).
 * Jeszcze przed uruchomieniem głównej logiki skryptu, interpreter waliduje parametry podane w konsoli. Operacja zostanie natychmiast przerwana, jeśli:
-  * Liczba podanych w konsoli argumentów nie zgadza się z ilością wymaganych parametrów pozycyjnych sygnatury wywoływanej funkcji (interpreter zgłosi **błąd semantyczny**).
+  * Liczba podanych w konsoli argumentów jest większa niż liczba parametrów funkcji lub mniejsza niż liczba wymaganych (nieposiadających wartości domyślnych) parametrów (interpreter zgłosi **błąd semantyczny**).
   * Użytkownik spróbuje wywołać jako punkt wejścia funkcję, która w swojej sygnaturze wymaga przyjęcia argumentu typu złożonego lub wyliczeniowego, np. `File`, `Directory`, `Fileset` lub `Error` (interpreter zgłosi **błąd semantyczny**).
-  * Rzutowanie tekstu z konsoli na wymagany typ prosty zakończy się niepowodzeniem, np. próba przekazania ciągu `"abc"` do parametru typu `int` (interpreter zgłosi **błąd czasu wykonania `ValueError`**).
+  * Rzutowanie tekstu z konsoli na wymagany typ prosty zakończy się niepowodzeniem, np. próba przekazania ciągu `"abc"` do parametru typu `int` (interpreter zgłosi **błąd semantyczny**).
 
 ---
 
@@ -893,47 +902,53 @@ literal                 = int_literal
 #### 9.3. Przykładowy skrypt
 
 ```
-enum LogLevel {
-    INFO,           # domyślnie 0
-    CRITICAL        # domyślnie 1
-}
-
-log_event(string msg, LogLevel level = LogLevel.INFO) {
-    if (level == LogLevel.CRITICAL) {
-        print("[CRITICAL] ", msg);
-    } else {
-        print("[INFO] ", msg);
+init() {
+    fs = Fileset("./sample_file_tree", -1);
+    try {
+        fs.copy_to("example");
+    } catch (error) {
+        print("Failed to create example directory: ", error.msg);
     }
 }
 
-# Głównym zadaniem tej funkcji jest pokazanie, że rekurencja jest obsługiwana zgodnie 
-# z wymaganiami, jednak nie ma ona w tym wypadku za dużo sensu programistycznego
-check_depth(int current) int {
-    if (current <= 0) { return 0; }
-    return 1 + check_depth(current - 1);
+cleanup() {
+    fs = Fileset("example", -1);
+    try {
+        fs.delete();
+    } catch (err == PermissionError) {
+        print("Failed to cleanup example directory: ", err.msg);
+    }
 }
 
-cleanup_logs(string path) bool {
-    try {
-        logs = Fileset(path, 0);
+analyze() {
+    example_fileset = Fileset("example", -1);
         
-        trash = logs.filter_files().where(ext == ".log" and size < 1024);
-        deleted_count = trash.count;
-        
-        trash.each($.delete());
-        
-        log_event("Oczyszczono " + deleted_count as string + " logów.", LogLevel.INFO);
-        return true;
+    if (!example_fileset) {
+        print("Fileset is empty");
+        return;
+    }
 
-    } catch (err == IOError) {
-        log_event("Błąd dysku: " + err.msg, LogLevel.CRITICAL);
-        return false;
-    } catch (err == PermissionError) {
-        log_event("Brak uprawnień: " + err.msg, LogLevel.CRITICAL);
-        return false;
-    } catch (err) {
-        log_event("Inny błąd [" + err.code as string + "]: " + err.msg, LogLevel.CRITICAL);
-        return false;
+    files = example_fileset.filter_files();
+    dirs = example_fileset.filter_dirs();
+    
+    print("Total directories: ", dirs.count);
+    print("Total files: ", files.count);
+    
+    logs = files.where($.ext == ".log");
+    texts = files.where($.ext == ".txt");
+    others = example_fileset - logs - texts;
+
+    print("Total logs: ", logs.count);
+    print("Total txts: ", texts.count);
+    print("Others: ", others.count);
+
+    top_3_largest = files.order_descending($.size).take_first(3);
+    counter = 1;
+
+    print("3 largest files:");
+    foreach file in top_3_largest {
+        print(counter, ". ", file);
+        counter += 1;
     }
 }
 ```
