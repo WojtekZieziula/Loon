@@ -39,8 +39,8 @@ class TestLoonFileProperties(_BaseLoonFSTest):
         self.assertEqual(output[2], ".bashrc||.bashrc")
         self.assertEqual(output[3], "archive.tar|.gz|archive.tar.gz")
 
-    def test_file_path_resolves_symlinks(self):
-        """Tests whether .path property resolves symlinks properly."""
+    def test_file_path_keeps_symlinks_own_location(self):
+        """Tests that .path refers to the symlink itself, not to its target."""
         code = f"""
         main() {{
             f = File("{self.symlink_str}");
@@ -48,7 +48,8 @@ class TestLoonFileProperties(_BaseLoonFSTest):
         }}
         """
         output = self.run_and_capture_output(code)
-        self.assertEqual(output, str(self.file1.resolve()))
+        self.assertEqual(output, self.symlink_str)
+        self.assertNotEqual(output, str(self.file1.resolve()))
 
     def test_file_path_normalizes_dots(self):
         """Tests whether the .path property correctly resolves dots."""
@@ -552,6 +553,7 @@ class TestLoonFileOperations(_BaseLoonFSTest):
         """On platforms without st_blocks, allocated_size returns 0 with a RuntimeWarning."""
         import warnings
         import tempfile
+        import stat
         from pathlib import Path
         from unittest.mock import patch, MagicMock
         from interpreter.loon_types import LoonFile
@@ -560,8 +562,9 @@ class TestLoonFileOperations(_BaseLoonFSTest):
             p = Path(tmp) / "f.txt"
             p.write_bytes(b"hello")
 
-            mock_stat = MagicMock(spec=["st_size"])
+            mock_stat = MagicMock(spec=["st_size", "st_mode"])
             mock_stat.st_size = 5
+            mock_stat.st_mode = stat.S_IFREG
 
             with patch.object(Path, "is_file", return_value=True):
                 with patch.object(Path, "stat", return_value=mock_stat):

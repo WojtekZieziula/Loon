@@ -25,6 +25,7 @@ class TestLoonFilesetProperties(_BaseLoonFSTest):
 
         expected_order = sorted([
             str(self.file1.resolve()),
+            str(self.base_path.resolve() / "symlink.txt"),
             str(self.subdir.resolve()),
             str(self.file2.resolve()),
             str(self.subsubdir.resolve()),
@@ -34,18 +35,18 @@ class TestLoonFilesetProperties(_BaseLoonFSTest):
         expected_output = "\n".join(expected_order)
         self.assertEqual(output, expected_output)
 
-    def test_fileset_duplicate_resolution(self):
-        """Tests if Fileset correctly resolves duplicates."""
+    def test_fileset_keeps_symlinks_as_separate_elements(self):
+        """Tests that a symlink is kept in the Fileset as its own element rather than being merged with its target."""
 
         code = f"""
         main() {{
-            # there are 3 files, but one of them is a symlink
+            # file1.txt, symlink.txt and subdir - 3 distinct entries at depth 0
             fs = Fileset("{self.base_str}", 0);
             print(fs.count);
         }}
         """
         output = self.run_and_capture_output(code).strip()
-        self.assertEqual(output, "2")
+        self.assertEqual(output, "3")
 
     def test_fileset_attributes(self):
         """Tests .count, .size, and .allocated_size attributes."""
@@ -56,7 +57,7 @@ class TestLoonFilesetProperties(_BaseLoonFSTest):
         }}
         """
         output = self.run_and_capture_output(code).strip()
-        self.assertEqual(output, "5|24|true")
+        self.assertEqual(output, "6|37|true")
 
     def test_fileset_empty_on_invalid_paths(self):
         """
@@ -87,7 +88,7 @@ class TestLoonFilesetProperties(_BaseLoonFSTest):
         }}
         """
         output = self.run_and_capture_output(code)
-        self.assertEqual(output, "2|2")
+        self.assertEqual(output, "3|3")
 
     def test_fileset_positive_depth(self):
         """Tests positive scanning depth."""
@@ -99,7 +100,7 @@ class TestLoonFilesetProperties(_BaseLoonFSTest):
         }}
         """
         output = self.run_and_capture_output(code)
-        self.assertEqual(output, "4")
+        self.assertEqual(output, "5")
 
     def test_fileset_infinite_depth(self):
         """Tests scanning with no depth limit."""
@@ -111,7 +112,7 @@ class TestLoonFilesetProperties(_BaseLoonFSTest):
         }}
         """
         output = self.run_and_capture_output(code)
-        self.assertEqual(output, "5")
+        self.assertEqual(output, "6")
 
     def test_fileset_max_depth_validation(self):
         """Tests invalid depth limit."""

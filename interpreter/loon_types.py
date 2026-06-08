@@ -1,3 +1,4 @@
+import os
 import shutil
 import warnings
 from abc import ABC, abstractmethod
@@ -88,7 +89,11 @@ class LoonFSObject(LoonObject, ABC):
     _METHODS = frozenset({'exists', 'create', 'copy_to', 'move_to', 'rename', 'delete'})
 
     def __init__(self, path_str: str):
-        self.path_obj = Path(path_str).resolve()
+        raw = Path(path_str)
+        if raw.is_symlink():
+            self.path_obj = Path(os.path.abspath(path_str))
+        else:
+            self.path_obj = raw.resolve()
         self.path = str(self.path_obj)
 
     def exists(self) -> bool:
@@ -191,7 +196,7 @@ class LoonFile(LoonFSObject):
         self.path_obj.touch()
 
     def _do_copy(self, src: str, dest: str) -> None:
-        shutil.copy2(src, dest)
+        shutil.copy2(src, dest, follow_symlinks=False)
 
     def _do_delete_permanent(self) -> None:
         self.path_obj.unlink()
@@ -234,10 +239,16 @@ class LoonDirectory(LoonFSObject):
         self.path_obj.mkdir(parents=True)
 
     def _do_copy(self, src: str, dest: str) -> None:
-        shutil.copytree(src, dest)
+        if self.path_obj.is_symlink():
+            os.symlink(os.readlink(src), dest)
+        else:
+            shutil.copytree(src, dest, symlinks=True)
 
     def _do_delete_permanent(self) -> None:
-        shutil.rmtree(str(self.path_obj))
+        if self.path_obj.is_symlink():
+            self.path_obj.unlink()
+        else:
+            shutil.rmtree(str(self.path_obj))
 
 
 class LoonFileset(LoonObject):
@@ -256,20 +267,19 @@ class LoonFileset(LoonObject):
                 raise ValueError(f"max_depth cannot be less than -1 (got {max_depth}).")
             target = Path(path).resolve()
             if target.is_dir():
-                self._scan(target, 0, max_depth, {target})
+                self._scan(target, 0, max_depth)
 
-    def _scan(self, current_dir: Path, current_depth: int, max_depth: int, visited: set) -> None:
+    def _scan(self, current_dir: Path, current_depth: int, max_depth: int) -> None:
         if max_depth != -1 and current_depth > max_depth:
             return
         for child_path in current_dir.iterdir():
+            is_link = child_path.is_symlink()
             if child_path.is_file():
                 self._add_element(LoonFile(str(child_path)))
             elif child_path.is_dir():
-                resolved = child_path.resolve()
                 self._add_element(LoonDirectory(str(child_path)))
-                if resolved not in visited:
-                    visited.add(resolved)
-                    self._scan(child_path, current_depth + 1, max_depth, visited)
+                if not is_link:
+                    self._scan(child_path, current_depth + 1, max_depth)
 
     def _add_element(self, element: Union[LoonFile, LoonDirectory]) -> None:
         self._elements[element.path] = element
@@ -375,11 +385,19 @@ class LoonFileset(LoonObject):
         for element in self._get_elements_sorted():
             action(element)
 
+    def _top_level_elements(self) -> list[Union[LoonFile, LoonDirectory]]:
+        elements = self._get_elements_sorted()
+        dir_paths = [Path(elem.path) for elem in elements if isinstance(elem, LoonDirectory)]
+        return [
+            elem for elem in elements
+            if not any(directory in Path(elem.path).parents for directory in dir_paths)
+        ]
+
     def _check_dest_conflicts(self, destination_path: str) -> None:
         dest = Path(destination_path)
         if dest.exists() and not dest.is_dir():
             raise OSError(f"Destination '{destination_path}' exists and is not a directory.")
-        for elem in self._get_elements_sorted():
+        for elem in self._top_level_elements():
             dest_path = dest / Path(elem.path).name
             if dest_path.exists():
                 raise OSError(
@@ -389,23 +407,24 @@ class LoonFileset(LoonObject):
     def copy_to(self, destination_path: str) -> 'LoonFileset':
         self._check_dest_conflicts(destination_path)
         result = LoonFileset()
-        for elem in self._get_elements_sorted():
+        for elem in self._top_level_elements():
             result._add_element(elem.copy_to(destination_path))
         return result
 
     def move_to(self, destination_path: str) -> 'LoonFileset':
         self._check_dest_conflicts(destination_path)
         result = LoonFileset()
-        for elem in list(self._get_elements_sorted()):
+        for elem in self._top_level_elements():
             result._add_element(elem.move_to(destination_path))
         return result
 
     def delete(self, permanent: bool = False) -> 'LoonFileset':
-        for elem in self._get_elements_sorted():
+        top_level = self._top_level_elements()
+        for elem in top_level:
             if not Path(elem.path).exists():
                 raise OSError(f"Cannot delete. Path does not exist: '{elem.path}'.")
         result = LoonFileset()
-        for elem in list(self._get_elements_sorted()):
+        for elem in top_level:
             result._add_element(elem.delete(permanent))
         return result
 
