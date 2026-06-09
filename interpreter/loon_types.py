@@ -253,7 +253,7 @@ class LoonDirectory(LoonFSObject):
 
 class LoonFileset(LoonObject):
     _PROPERTIES = frozenset({'count', 'size', 'allocated_size'})
-    _METHODS = frozenset({'filter_dirs', 'filter_files', 'first', 'last', 'take_first', 'take_last', 'where', 'order_ascending', 'order_descending', 'each', 'copy_to', 'move_to', 'delete'})
+    _METHODS = frozenset({'filter_dirs', 'filter_files', 'first', 'last', 'take_first', 'take_last', 'where', 'order_ascending', 'order_descending', 'each'})
     _DOLLAR_METHODS       = frozenset({'where', 'each', 'order_ascending', 'order_descending'})
     _BOOL_DOLLAR_METHODS  = frozenset({'where'})
     _ORDER_DOLLAR_METHODS = frozenset({'order_ascending', 'order_descending'})
@@ -385,49 +385,6 @@ class LoonFileset(LoonObject):
         for element in self._get_elements_sorted():
             action(element)
 
-    def _top_level_elements(self) -> list[Union[LoonFile, LoonDirectory]]:
-        elements = self._get_elements_sorted()
-        dir_paths = [Path(elem.path) for elem in elements if isinstance(elem, LoonDirectory)]
-        return [
-            elem for elem in elements
-            if not any(directory in Path(elem.path).parents for directory in dir_paths)
-        ]
-
-    def _check_dest_conflicts(self, destination_path: str) -> None:
-        dest = Path(destination_path)
-        if dest.exists() and not dest.is_dir():
-            raise OSError(f"Destination '{destination_path}' exists and is not a directory.")
-        for elem in self._top_level_elements():
-            dest_path = dest / Path(elem.path).name
-            if dest_path.exists():
-                raise OSError(
-                    f"Cannot copy. {type(elem).__name__[4:]} already exists: '{dest_path}'."
-                )
-
-    def copy_to(self, destination_path: str) -> 'LoonFileset':
-        self._check_dest_conflicts(destination_path)
-        result = LoonFileset()
-        for elem in self._top_level_elements():
-            result._add_element(elem.copy_to(destination_path))
-        return result
-
-    def move_to(self, destination_path: str) -> 'LoonFileset':
-        self._check_dest_conflicts(destination_path)
-        result = LoonFileset()
-        for elem in self._top_level_elements():
-            result._add_element(elem.move_to(destination_path))
-        return result
-
-    def delete(self, permanent: bool = False) -> 'LoonFileset':
-        top_level = self._top_level_elements()
-        for elem in top_level:
-            if not Path(elem.path).exists():
-                raise OSError(f"Cannot delete. Path does not exist: '{elem.path}'.")
-        result = LoonFileset()
-        for elem in top_level:
-            result._add_element(elem.delete(permanent))
-        return result
-
     def __sub__(self, other: Union['LoonFileset', 'LoonFSObject']) -> 'LoonFileset':
         get_paths = _SUBTRACT_MAP.get(type(other).__name__)
         if get_paths is None:
@@ -451,6 +408,8 @@ class LoonFileset(LoonObject):
         right_keys, right_elems = entry(other)
         if right_keys <= set(self._elements):
             return self
+        if isinstance(other, LoonFileset) and set(self._elements) <= right_keys:
+            return other
         result = LoonFileset()
         for elem in (*self._get_elements_sorted(), *right_elems):
             result._add_element(elem)
