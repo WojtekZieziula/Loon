@@ -9,5 +9,7 @@ class LexerConfig:
     max_comment_length: int = 4096
 
 @dataclass
-class ParserConfig:
-    syntax_errors_limit: int = 10
+class InterpreterConfig:
+    max_recursion_depth: int = 1000
+    int_min: int = -9_223_372_036_854_775_808
+    int_max: int =  9_223_372_036_854_775_807

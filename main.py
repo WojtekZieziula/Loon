@@ -1,79 +1,51 @@
+import argparse
 import sys
-import io
 from lexer.stream_reader import StreamReader
 from lexer.lexer import Lexer
-from parser.error_handler import ErrorHandler
-from parser.parser import Parser
+from parser.parser import Parser, ParseError
 from parser.tree_printer import TreePrinterVisitor
+from interpreter.interpreter import InterpreterVisitor
+from interpreter.exceptions import SemanticError, LoonError
+from interpreter.program_listing import print_function_listing
+from config import InterpreterConfig
+
+sys.setrecursionlimit(50 * InterpreterConfig.max_recursion_depth)
+
 
 def main():
-    code = """
-    enum LogLevel {
-        INFO,           # domyślnie 0
-        CRITICAL        # domyślnie 1
-    }
+    parser = argparse.ArgumentParser(description="Loon Language Interpreter")
+    parser.add_argument("file", help="The .loon source file to interpret")
+    parser.add_argument("function", nargs="?", default=None, help="The entry function name")
+    parser.add_argument("args", nargs=argparse.REMAINDER, help="Arguments passed to the entry function")
 
-    log_event(string msg, LogLevel level = LogLevel.INFO) {
-        if (level == LogLevel.CRITICAL) {
-            print("[CRITICAL] ", msg);
-        } else {
-            print("[INFO] ", msg);
-        }
-    }
-
-    check_depth(int current) int {
-        if (current <= 0) { return 0; }
-        return 1 + check_depth(current - 1);
-    }
-
-    cleanup_logs(string path) bool {
-        try {
-            logs = Fileset(path, 0);
-            
-            trash = logs.filter_files().where(ext == ".log" and size < 1024);
-            deleted_count = trash.count;
-            
-            trash.each($.delete());
-            
-            log_event("Oczyszczono " + deleted_count as string + " logów.", LogLevel.INFO);
-            return true;
-
-        } catch (err == IOError) {
-            log_event("Błąd dysku: " + err.msg, LogLevel.CRITICAL);
-            return false;
-        } catch (err == PermissionError) {
-            log_event("Brak uprawnień: " + err.msg, LogLevel.CRITICAL);
-            return false;
-        } catch (err) {
-            log_event("Inny błąd [" + err.code as string + "]: " + err.msg, LogLevel.CRITICAL);
-            return false;
-        }
-    }
-    """
+    args = parser.parse_args()
 
     try:
-        # with open("file.loon", "r") as stream:
-       with io.StringIO(code) as stream:
+        with open(args.file, "r", encoding="utf-8") as stream:
             reader = StreamReader(stream)
             lexer = Lexer(reader)
-            error_handler = ErrorHandler()
-            parser = Parser(lexer, error_handler)
-            
+            parser = Parser(lexer)
             program = parser.parse_program()
-            
-            if error_handler.has_errors():
-                print("--- Syntax errors found ---")
-                error_handler.print_errors()
+
+            if args.function is None:
+                print_function_listing(args.file, program)
             else:
-                print("--- Objects Tree ---\n")
-                printer = TreePrinterVisitor()
-                program.accept(printer)
-                
-    except Exception as e:
-        print("Compilation aborted:")
-        if 'error_handler' in locals():
-            error_handler.print_errors()
-        print(str(e))
+                # tree_printer = TreePrinterVisitor()
+                # program.accept(tree_printer)
+                interpreter = InterpreterVisitor(entry_function_name=args.function, entry_args=args.args)
+                program.accept(interpreter)
+
+    except ValueError as e:
+        print(f"{e}", file=sys.stderr)
+    except ParseError as e:
+        print(f"{e}", file=sys.stderr)
+    except SemanticError as e:
+        print(f"{e}", file=sys.stderr)
+    except LoonError as e:
+        print(f"[Runtime Error] {e.source}: {e}", file=sys.stderr)
+    except FileNotFoundError:
+        print(f"Critical Error: File '{args.file}' not found.", file=sys.stderr)
+
 
 if __name__ == "__main__":
     main()

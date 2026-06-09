@@ -1,7 +1,9 @@
 from lexer.lexer import Lexer
 from lexer.tokens import Token, TokenType
-from parser.error_handler import ErrorHandler
 from parser.syntax_tree import *
+
+class ParseError(Exception):
+    pass
 
 ASSIGNMENT_NODES = {
     TokenType.ASSIGN: AssignmentExpression,
@@ -58,9 +60,8 @@ BUILTIN_TYPE_NAMES = {
 }
 
 class Parser:
-    def __init__(self, lexer: Lexer, error_handler: ErrorHandler) -> None:
+    def __init__(self, lexer: Lexer) -> None:
         self._lexer = lexer
-        self._error_handler = error_handler
         self._current_token: Token = None
         self.next_token()
 
@@ -79,8 +80,7 @@ class Parser:
             pass
 
         if self._current_token.type != TokenType.EOF:
-            self._report_error(f"Global declaration (function or enum) expected, but got '{self._current_token.value}'.")
-            raise Exception("Compilation aborted due to syntax errors.")
+            self._raise_error(f"Global declaration (function or enum) expected, but got '{self._current_token.value}'.")
         
         return Program(functions=functions, enums=enums)
 
@@ -90,28 +90,22 @@ class Parser:
             column=self._current_token.column
         )
 
-    def _report_error(self, error_msg: str) -> None:
-        self._error_handler.report_syntax_error(self._current_token, error_msg)
-
-    def _abort_if_error_limit_reached(self) -> None:
-        if self._error_handler.should_abort():
-            raise Exception("Compilation aborted due to syntax errors.")
+    def _raise_error(self, error_msg: str) -> None:
+        raise ParseError(f"[Syntax Error] Line {self._current_token.line}, Column {self._current_token.column}: {error_msg}")
 
     def _require_token(self, expected_type: TokenType, error_msg: str) -> Any:
         if self._current_token.type != expected_type:
-            self._report_error(error_msg)
-            raise Exception("Compilation aborted due to syntax errors.")
+            self._raise_error(error_msg)
 
         value = self._current_token.value
         self.next_token()
-        
+
         return value
 
     def _require_node(self, parsed_node: SyntaxNode, error_msg: str) -> SyntaxNode:
         if not parsed_node:
-            self._report_error(error_msg)
-            raise Exception("Compilation aborted due to syntax errors.")
-            
+            self._raise_error(error_msg)
+
         return parsed_node
 
     def _match_token(self, expected_type: TokenType) -> bool:
@@ -142,8 +136,7 @@ class Parser:
         
         declaration_name = global_declaration.name
         if declaration_name in functions or declaration_name in enums:
-            self._report_error(f"Redefinition of identifier '{declaration_name}'.")
-            self._abort_if_error_limit_reached()
+            self._raise_error(f"Redefinition of identifier '{declaration_name}'.")
         else:
             target_dict[declaration_name] = global_declaration
 
@@ -170,16 +163,36 @@ class Parser:
             self._try_parse_enum_item(), 
             "Enum must contain at least one item."
         )
-        
+
+        if first_item.value is None:
+            first_item.value = 0
+
         # { ",", enum_item }
         items = [first_item]
+        seen_names: set[str] = {first_item.name}
+        seen_values: set[int] = {first_item.value}
+        last_value = first_item.value
 
-        items.extend(self._parse_comma_separated(
-            self._try_parse_enum_item, 
-            "Expected enum item after ','."
-        ))
+        while self._match_token(TokenType.COMMA):
+            item = self._try_parse_enum_item()
+            
+            if not item:
+                self._raise_error("Expected enum item after ','.")
 
-        # '}'
+            if item.value is None:
+                item.value = last_value + 1
+
+            if item.name in seen_names:
+                self._raise_error(f"Duplicate item name '{item.name}' in enum '{name}'.")
+            seen_names.add(item.name)
+
+            if item.value in seen_values:
+                self._raise_error(f"Duplicate item value {item.value} in enum '{name}' (item '{item.name}').")
+            seen_values.add(item.value)
+
+            last_value = item.value
+            items.append(item)
+
         self._require_token(TokenType.RBRACE, "Expected '}' at the end of enum definition.")
 
         return EnumDeclaration(
@@ -212,7 +225,7 @@ class Parser:
             name=item_name,
             value=item_value
         )
-
+    
     def _try_parse_function_def(self) -> FunctionDeclaration | None:
         """function_def = identifier, "(", [ parameters ], ")", [ identifier ], block ;"""
         if self._current_token.type != TokenType.IDENTIFIER:
@@ -647,10 +660,9 @@ class Parser:
             self.next_token() # 'is'            
             
             target_type_node = self._try_parse_type_node()
-            
+
             if not target_type_node:
-                self._report_error("Expected identifier (type name) after 'is' operator.")
-                raise Exception("Compilation aborted due to syntax errors.")
+                self._raise_error("Expected identifier (type name) after 'is' operator.")
                 
             return IsExpression(op_pos, left, target_type_node)
 
@@ -708,8 +720,7 @@ class Parser:
             
             target_type = self._try_parse_type_node()
             if not target_type:
-                self._report_error("Expected type after 'as'.")
-                raise Exception("Compilation aborted due to syntax errors.")
+                self._raise_error("Expected type after 'as'.")
                 
             left = CastExpression(op_pos, left, target_type)
 
@@ -767,7 +778,7 @@ class Parser:
         """ identifier, [ "(", [ arguments ], ")" ] """
         if self._current_token.type != TokenType.IDENTIFIER:
             return None
-            
+
         start_pos = self._get_pos()
         name = self._current_token.value
         self.next_token()
