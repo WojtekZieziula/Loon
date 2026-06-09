@@ -1,6 +1,6 @@
 from typing import Any
 from parser.syntax_tree import BuiltInType, Position
-from interpreter.loon_types import LoonEnumItem, LoonFile, LoonDirectory, LoonFileset, LoonError
+from interpreter.loon_types import LoonEnum, LoonEnumItem, LoonFile, LoonDirectory, LoonFileset, LoonError
 from interpreter.exceptions import SemanticError
 
 _PYTHON_TO_BUILTIN: dict[type, BuiltInType] = {
@@ -33,6 +33,10 @@ _CAST_TABLE: dict[tuple, callable] = {
     (LoonFile,      BuiltInType.FILE):       lambda v: v,
     (LoonDirectory, BuiltInType.DIRECTORY):  lambda v: v,
     (LoonFileset,   BuiltInType.FILESET):    lambda v: v,
+    (LoonFile,      BuiltInType.STRING):     str,
+    (LoonDirectory, BuiltInType.STRING):     str,
+    (LoonFileset,   BuiltInType.STRING):     str,
+    (LoonError,     BuiltInType.STRING):     str,
     (int,           BuiltInType.STRING):     str,
     (float,         BuiltInType.STRING):     str,
     (bool,          BuiltInType.STRING):     lambda v: "true" if v else "false",
@@ -52,7 +56,7 @@ _CAST_TABLE: dict[tuple, callable] = {
 
 
 def type_of(value: Any) -> Any:
-    if isinstance(value, LoonEnumItem):
+    if isinstance(value, LoonEnum) or isinstance(value, LoonEnumItem):
         return value.type_name
     return _PYTHON_TO_BUILTIN.get(type(value))
 
