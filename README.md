@@ -7,9 +7,9 @@
 #### 1.1. Wymagania funkcjonalne
 
 * Silne typowanie z obsługą typów prymitywnych (`int`, `float`, `bool`, `string`), złożonych (`File`, `Fileset`, `Directory`, `Error`) oraz wyliczeniowych, wspierane przez mechanizm lokalnej inferencji typów oraz rygorystyczną, dynamiczną weryfikację typów.
-* Interakcja z użytkownikiem poprzez konsolę (`print`, `input`) oraz obsługa standardowych strumieni `stdin`, `stdout` i `stderr`.
-* Bezpośrednie skanowanie struktury katalogów za pomocą dedykowanego konstruktora kolekcji (`Fileset`), tworzenie bezpiecznych "uchwytów" do pojedynczych bytów (`File`, `Directory`) oraz wykonywanie operacji dyskowych (kopiowanie, przenoszenie, usuwanie, zmiana nazw) poprzez wywoływanie metod na tych obiektach.
-* Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz metody strumieniowe pozwalające na łańcuchowe filtrowanie, sortowanie i iterację po wynikach wyszukiwania z wykorzystaniem niejawnego kontekstu ewaluacji i symbolu referencji (`$`).
+* Interakcja z użytkownikiem poprzez konsolę (`print` - wypisywanie na standardowe wyjście, `input` - odczyt ze standardowego wejścia).
+* Bezpośrednie skanowanie struktury katalogów za pomocą dedykowanego konstruktora kolekcji (`Fileset`), tworzenie bezpiecznych "uchwytów" do pojedynczych bytów (`File`, `Directory`) oraz wykonywanie operacji dyskowych (kopiowanie, przenoszenie, usuwanie, zmiana nazw) poprzez wywoływanie metod na obiektach `File` i `Directory`.
+* Dedykowane, bezpieczne operatory (np. złączenia i różnice zbiorów) oraz metody pozwalające na łańcuchowe filtrowanie, sortowanie i iterację po wynikach wyszukiwania z wykorzystaniem niejawnego kontekstu ewaluacji i symbolu referencji (`$`).
 * Obsługa instrukcji warunkowych (`if/elif/else`), pętli warunkowych (`while`), bezpiecznych pętli iteracyjnych (`foreach`), instrukcji skoku (`break`, `continue`) oraz mechanizmu przechwytywania błędów czasu wykonania (`try/catch` z obsługą wielokrotnych bloków filtrujących typ błędu). Język wspiera również operatory przypisania złożonego (`+=`, `-=`, `*=`, `/=`).
 * Możliwość deklarowania własnych funkcji (w tym obsługujących rekurencję) z możliwością dodania wartości domyślnych.
 
@@ -69,7 +69,7 @@ Język operuje na 9 podstawowych typach danych:
             * Plik `.bashrc`: `.name == ".bashrc"`, `.ext == ""`
             * Plik `archive.tar.gz`: `.name == "archive.tar"`, `.ext == ".gz"`
       * `.fullname` -> zwraca typ `string` (pełna nazwa pliku z rozszerzeniem, np. `"raport.pdf"`).
-      * `.path` -> zwraca typ `string` (pełna, bezwzględna i znormalizowana ścieżka dostępu. W przypadku symlinków interpreter automatycznie rozwiązuje je do fizycznej, absolutnej lokalizacji pliku docelowego, co zapobiega powstawaniu duplikatów w zbiorach).
+      * `.path` -> zwraca typ `string` (pełna, bezwzględna i znormalizowana ścieżka dostępu. W przypadku symlinków zachowana ścieżka również jest normalizowana, jednak ze względów bezpieczeństwa wskazuje ona na symlink, a nie na jego zawartość).
       * `.size` -> zwraca typ `int` (dokładny rozmiar zawartości pliku w bajtach). W przypadku obiektów reprezentujących pliki, które nie istnieją jeszcze fizycznie na dysku, zwraca `0`.
       * `.allocated_size` -> zwraca typ `int` (rzeczywisty rozmiar miejsca zajmowanego przez plik na dysku w bajtach, wynikający z alokacji bloków systemu plików). Dla nieistniejących plików zwraca `0`. 
       **Uwaga:** właściwość jest w pełni obsługiwana wyłącznie na systemach POSIX (Linux, macOS). Na platformach nieposiadających atrybutu `st_blocks` (np. Windows) interpreter zgłasza ostrzeżenie systemowe i zawsze zwraca `0`.
@@ -141,7 +141,7 @@ Język operuje na 9 podstawowych typach danych:
         ```
 * Należy pamiętać, że wszystkie obiekty w języku (zarówno typy proste, jak i złożone oraz wyliczeniowe) są **niemutowalne**:
     * **Typy proste:** Operacja przypisania nowej wartości polega na wygenerowaniu w pamięci zupełnie nowego obiektu i przepięciu do niego referencji zmiennej.
-    * **Typy złożone i wyliczeniowe:** Atrybuty obiektów `File`, `Directory` oraz `Error` są właściwościami wyłącznie do odczytu. Wartości wyliczeniowe po zainicjowaniu nie mogą być modyfikowane. Operacje na zbiorach `Fileset` (użycie operatorów `+`, `-` oraz wywoływanie metod filtrujących) co do zasady generują i zwracają **zupełnie nowy obiekt zbioru**, pozostawiając oryginalną kolekcję nienaruszoną w pamięci. **Wyjątkiem** jest sytuacja, w której operacja nie zmienia stanu faktycznego kolekcji (np. próba dodania pliku, który już znajduje się w zbiorze, lub odjęcia pliku, którego w nim nie ma). W ramach optymalizacji, interpreter zwraca wtedy referencję do oryginalnego, niemutowalnego obiektu `Fileset`.
+    * **Typy złożone i wyliczeniowe:** Atrybuty obiektów `File`, `Directory` oraz `Error` są właściwościami wyłącznie do odczytu. Wartości wyliczeniowe po zainicjowaniu nie mogą być modyfikowane. Operacje na zbiorach `Fileset` co do zasady generują i zwracają **zupełnie nowy obiekt zbioru**, pozostawiając oryginalną kolekcję nienaruszoną w pamięci. **Wyjątkiem** jest sytuacja, w której na obiekcie `Fileset` została wykonana operacja `+` lub `-`, w wyniku której stan kolekcji nie ulega zmianie. Wówczas interpreter zwraca referencję do istniejącego, niemutowalnego obiektu `Fileset`. Dla `+` jest to lewy operand, gdy prawy jest już jego podzbiorem, lub prawy operand, gdy lewy jest już podzbiorem prawego; dla `-` jest to lewy operand, gdy żaden z odejmowanych elementów nie należy do zbioru.
 
 #### 2.3. Zasięg widoczności i przykrywanie zmiennych
 
@@ -178,7 +178,7 @@ Nazwy zmiennych, typów oraz funkcji podlegają rygorystycznym regułom. Narusze
 * Identyfikator musi zaczynać się od litery. Rozpoczynanie nazwy od cyfry lub znaku podkreślenia jest zabronione i generuje błąd (leksykalny dla znaku `_`, składniowy dla cyfry).
 * Maksymalna długość identyfikatora wynosi **255 znaków**. Przekroczenie tego limitu jest wykrywane na etapie budowy tokenów i generuje **błąd leksykalny**.
 * Język jest w pełni wrażliwy na wielkość liter. Zmienne `variable`, `Variable` oraz `VARIABLE` są traktowane przez interpreter jako trzy zupełnie niezależne identyfikatory.
-* Identyfikator nie może być zarezerwowanym słowem kluczowym (`if`, `elif`, `else`, `while`, `foreach`, `in`, `break`, `continue`, `return`, `and`, `or`, `as`, `is`, `enum`). Próba ich użycia jako nazwy zmiennej wygeneruje **błąd składniowy**.
+* Identyfikator nie może być zarezerwowanym słowem kluczowym (`if`, `elif`, `else`, `while`, `foreach`, `in`, `break`, `continue`, `return`, `and`, `or`, `as`, `is`, `enum`, `try`, `catch`). Próba ich użycia jako nazwy zmiennej wygeneruje **błąd składniowy**.
 * Nazwy wbudowanych typów danych (`int`, `float`, `bool`, `string`, `File`, `Directory`, `Fileset`, `Error`), wbudowanych literałów błędów (np. `ValueError`, `IOError`), wbudowanych stałych logicznych (`true`, `false`) oraz funkcji wbudowanych (`print`, `input`) leksykalnie są traktowane jako zwykłe identyfikatory. Dzięki temu kod taki jak `int = 10;`, `true = false;` czy `print = 12;` pomyślnie przechodzi etap parsowania i budowy drzewa. Jednak próba ich nadpisania, modyfikacji lub redefinicji zostanie zablokowana na etapie wykonania przez interpreter i wygeneruje **błąd semantyczny**.
 * Z powyższych reguł wyłączony jest pojedynczy znak dolara (`$`). Jest to specjalny, wbudowany identyfikator referencyjny, pełniący rolę zmiennej lokalnej wyłącznie wewnątrz niejawnego kontekstu metod strumieniowych obiektu `Fileset` (np. `.where()` czy `.each()`). Próba przypisania do niego wartości (np. `$ = 5;`) lub użycia jako nazwy własnej funkcji skończy się **błędem semantycznym**.
 * Przestrzeń nazw dla **funkcji** oraz **typów wyliczeniowych** tworzonych przez programistę jest wspólna i chroniona. Próba zdefiniowania dwóch funkcji o tej samej nazwie, dwóch typów wyliczeniowych o tej samej nazwie, lub typu wyliczeniowego o nazwie istniejącej funkcji (i odwrotnie) zostanie zablokowana przez Parser na etapie budowania drzewa obiektów i wygeneruje **błąd składniowy**.
@@ -326,15 +326,14 @@ Wszystkie typy danych w języku Loon (zarówno proste, jak i złożone) są cał
 
 #### 4.3. Rekurencja
 
-Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli lub przepełnieniem stosu wywołań, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). 
-Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania skryptu i zgłoszeniem błędu czasu wykonania (`LimitExceeded`).
+Język wspiera rekurencję, pozwalając funkcji na wywoływanie samej siebie wewnątrz własnego bloku kodu. Aby jednak zabezpieczyć środowisko przed zawieszeniem się w nieskończonej pętli lub przepełnieniem stosu wywołań, interpreter posiada wbudowany limit maksymalnej głębokości rekurencji (domyślnie 1000 zagnieżdżonych wywołań). Próba przekroczenia tego limitu skutkuje natychmiastowym przerwaniem działania skryptu i zgłoszeniem błędu czasu wykonania (`LimitExceeded`).
 
 #### 4.4. Przeciążanie i parametry domyślne
 
 Język **nie** wspiera przeciążania funkcji. W danym skrypcie nazwa funkcji musi być unikalna. Parser potraktuje próbę stworzenia dwóch funkcji o tej samej nazwie jako **błąd składniowy**.
 
 Aby zapewnić elastyczność, język obsługuje **parametry opcjonalne z wartościami domyślnymi**.
-* Parametry opcjonalne muszą znajdować się na samym końcu listy argumentów w definicji funkcji.
+* Parametry opcjonalne muszą znajdować się na samym końcu listy argumentów w definicji funkcji, w przeciwnym wypadku interpreter wygeneruje **błąd semantyczny**.
 * Jeśli podczas wywołania funkcji programista pominie argumenty opcjonalne (podając ich mniej, niż wynosi pełna sygnatura funkcji), interpreter automatycznie podstawi ich domyślne wartości. Argumenty dopasowywane są wyłącznie pozycyjnie (od lewej do prawej).
 
 *Przykład:*
@@ -394,7 +393,7 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
     * Zwraca zbiór (`Fileset`) zawierający pliki (`File`) oraz podkatalogi (`Directory`) znalezione pod podaną ścieżką `path`.
     * Jeśli podana ścieżka `path` nie istnieje fizycznie na dysku lub nie jest katalogiem, konstruktor bezpiecznie zwróci pusty zbiór.
     * Parametr opcjonalny `max_depth` określa maksymalną głębokość przeszukiwania:
-        * `0` (domyślnie): skanuje wyłącznie bezpośrednio podaną ścieżkę (bez wchodzenia do podkatalogów).
+        * `0` (domyślnie): skanuje wyłącznie bezpośrednich potomków podanej ścieżki, bez wchodzenia w ich podkatalogi.
         * `> 0`: określa ile poziomów podkatalogów funkcja ma przeszukać (np. `1` oznacza wejście tylko jeden poziom w dół).
         * `-1`: używany w celu pełnego, rekurencyjnego przeskanowania katalogu. 
         * Próba przekazania wartości mniejszej niż `-1` zostanie zablokowana przez interpreter i wygeneruje błąd czasu wykonania `ValueError`.
@@ -402,7 +401,7 @@ Język dostarcza zestaw wbudowanych funkcji zaimplementowanych bezpośrednio w i
 
 #### 5.3. Metody obiektu Fileset
 
-Metody `Fileset` nigdy nie modyfikują oryginalnego zbioru w pamięci. Metody filtrujące, sortujące, selekcji oraz operacyjne zwracają nowy obiekt `Fileset` (z wyjątkiem metody `.each()`, która nie zwraca żadnej wartości). Niektóre z poniższych metod przyjmują jako argument `dollar_expression`, które jest rozumiane jako wyrażenie z użyciem specjalnego symbolu `$` stanowiącego referencję do aktualnie przetwarzanego obiektu. Symbol ten pozwala na wykonanie funkcji na obiekcie, np. `print($)`, odwołanie się do jego właściwości, np. `$.size`, `$.name` czy `$.ext`, a także na wykonanie metody operacyjnej z udziałem przetwarzanego obiektu, np. `$.move_to("/dir")`. Metody przyjmujące `dollar_expression` jako argument wykonują podane przez użytkownika wyrażenie iteracyjnie na każdym kolejnym elemencie oraz na podstawie uzyskanych rezultatów dokonują filtrowania/sortowania.
+Metody `Fileset` nigdy nie modyfikują oryginalnego zbioru w pamięci. Metody filtrujące, sortujące i selekcji zwracają nowy obiekt `Fileset` (z wyjątkiem metody `.each()`, która nie zwraca żadnej wartości). Niektóre z poniższych metod przyjmują jako argument `dollar_expression`, które jest rozumiane jako wyrażenie z użyciem specjalnego symbolu `$` stanowiącego referencję do aktualnie przetwarzanego obiektu. Symbol ten pozwala na wykonanie funkcji na obiekcie, np. `print($)`, odwołanie się do jego właściwości, np. `$.size`, `$.name` czy `$.ext`, a także na wykonanie metody operacyjnej z udziałem przetwarzanego obiektu, np. `$.move_to("/dir")`. Metody przyjmujące `dollar_expression` jako argument wykonują podane przez użytkownika wyrażenie iteracyjnie na każdym kolejnym elemencie oraz na podstawie uzyskanych rezultatów dokonują filtrowania/sortowania.
 Użycie wyrażenia niezawierającego symbolu `$` jest również semantycznie poprawne, jednak zostanie ono zewaluowane do tej samej wartości dla każdego elementu, co w praktyce jest rzadko przydatne.
 
 **Metody filtrujące:**
@@ -430,17 +429,6 @@ Użycie wyrażenia niezawierającego symbolu `$` jest również semantycznie pop
   * *Przykłady:* 
   `scripts.filter_files().where($.size < 10).each($.move_to("/archive"));`
   `scripts.filter_files().where($.size > 200).each(print($));`
-  
-**Metody operacyjne:**
-* `.copy_to(string destination_path)` -> Kopiuje wszystkie obiekty ze zbioru do folderu wskazanego w `destination_path`. Zwraca nowy obiekt `Fileset` zawierający elementy pod nowymi lokalizacjami.
-    * Jeśli w zbiorze znajduje się katalog, jest on kopiowany rekurencyjnie (wraz z całą zawartością). 
-    * Jeśli folder docelowy nie istnieje, zostanie automatycznie utworzony.
-    * Przed wykonaniem operacji interpreter sprawdza czy w folderze docelowym nie istnieją już pliki/katalogi o tych samych nazwach. Jeśli tak - operacja zostaje przerwana bez wykonania żadnych kopii (`IOError`).
-    * Jeśli `destination_path` wskazuje na ścieżkę, pod którą na dysku istnieje już fizyczny plik (a nie katalog), interpreter przerywa działanie i generuje błąd czasu wykonania `IOError`.
-* `.move_to(string destination_path)` -> Działa analogicznie do `.copy_to()`, ale fizycznie przenosi oryginalne obiekty do nowej lokalizacji. Zwraca nowy obiekt `Fileset` zawierający elementy pod nowymi lokalizacjami.
-* `.delete(bool permanent = false)` -> Domyślnie przenosi wszystkie elementy zbioru do systemowego kosza. Jeśli flaga `permanent == true`, elementy zostaną bezpowrotnie usunięte z dysku. Zwraca nowy obiekt `Fileset` będący snapshotem stanu po usunięciu. Przed wykonaniem operacji interpreter weryfikuje istnienie wszystkich elementów - jeśli którykolwiek nie istnieje, operacja zostaje przerwana bez usunięcia czegokolwiek (`IOError`).
-
-**Uwaga:** Metody operacyjne (`copy_to`, `move_to`, `delete`) **nie są transakcyjne**. W przypadku błędu w trakcie wykonywania operacji na zbiorze zawierającym wiele elementów (np. awaria dysku w połowie kopiowania), część elementów może zostać przetworzona, a pozostałe nie. Interpreter nie zapewnia automatycznego wycofania częściowo wykonanych operacji.
 
 #### 5.4. Metody obiektów File i Directory
 
@@ -986,15 +974,24 @@ W całym potoku przetwarzania skryptu wykorzystywane są następujące struktury
 
 ### 12. Sposób testowania
 
-1. **Testy jednostkowe:** 
-   * Testowanie Lexera pod kątem poprawnego dzielenia trudnych ciągów znaków na tokeny oraz prawidłowej identyfikacji symbolu `$`.
-   * Testowanie poprawnego budowania drzewa obiektów przez Parser w oparciu o reguły EBNF oraz wyłapywania błędów na poziomie globalnym (powtarzające się nazwy funkcji i typów wyliczeniowych oraz powtarzające się ich klucze i wartości).
-   * Weryfikacja reguł semantycznych wykonywanych przez Interpreter: działanie lokalnej inferencji typów, rozwiązywanie zasięgów zmiennych, walidacja reguł L-value, ochrona wbudowanych identyfikatorów (wbudowanych funkcji i systemowych kodów błędów) przed nadpisaniem, oraz weryfikacja architektury bloków `try/catch` (kolejność bloków i spójność nazw zmiennych przechwytujących).
-   * Testowanie mechanizmu niejawnego kontekstu: weryfikacja poprawnego wstrzykiwania i usuwania zmiennych właściwości oraz symbolu referencyjnego `$` podczas ewaluacji wyrażeń strumieniowych (np. `.where()`).
-   * Izolowane testy operacji na zbiorach uporządkowanych `Fileset` oraz testy walidacji konfliktów dyskowych w konstruktorach `File` i `Directory`.
-2. **Testy negatywne:** 
-   * Przygotowanie bazy błędnych skryptów (niepoprawne typy, zduplikowane klucze/wartości w typach wyliczeniowych, brak klamer, wywołania nieistniejących funkcji, sortowanie po typie `bool`, błędna kolejność bloków `catch` powodująca martwy kod) w celu weryfikacji adekwatności komunikatów o błędach.
-   * Weryfikacja walidacji parametrów wejściowych - symulacja wywoływania skryptu z konsoli z błędną liczbą argumentów lub niewłaściwymi typami (np. próba rzutowania tekstu na `int`).
-3. **Testy integracyjne:** 
-   * Porównywanie stanu fizycznego katalogów i plików przed i po uruchomieniu skryptu (weryfikacja działania metod operacyjnych, takich jak `.delete()` czy `.copy_to()`).
-   * Weryfikacja obsługi błędów czasu wykonania: celowa symulacja trudnych warunków (braku uprawnień, braku miejsca na dysku, modyfikacji plików przez proces zewnętrzny) w celu sprawdzenia, czy interpreter bezwarunkowo przerywa działanie, lub czy blok `try/catch` poprawnie przechwytuje obiekt `Error` z odpowiednim kodem wyliczeniowym (np. `IOError`) oraz czy sterowanie trafia do właściwego, przefiltrowanego bloku `catch`.
+1. **Testy jednostkowe:**
+    * `test_stream_reader.py`: weryfikuje poprawność iteracji po kolejnych znakach, prawidłowe działanie metody `.peek()`, wykrywanie końca strumienia, obsługę edge-caseów (np. pusty ciąg znaków), obsługę `\r\n`, poprawne wyznaczanie offsetu dla znaków wielobajtowych.
+    * `test_lexer.py`: weryfikuje poprawne dzielenie kodu źródłowego na tokeny, prawidłowe śledzenie ich pozycji, wykrywanie przypadków błędnych, takich jak niedozwolone znaki, przekroczone limity długości/wartości czy niezamknięty cudzysłów.
+    * `test_parser.py`: weryfikuje budowanie drzewa obiektów zgodnie z gramatyką obejmując zarówno poprawne konstrukcje składniowe, jak i przypadki błędne (np. brakujące tokeny, nieprawidłowa struktura, zduplikowane nazwy funkcji).
+2. **Testy integracyjne:** 
+    * `test_lexer_parser_integration.py`: weryfikuje współdziałanie Lexera i Parsera na bardziej złożonych fragmentach kodu - pełne definicje typów wyliczeniowych, łańcuchy wywoań metod i dostępu do właściwości, złożone wyrażenia logiczne.
+    * `test_loon_cli_args.py`: weryfikuje konwersję argumentów przekazanych z linii poleceń na docelowe typy wbudowane (`string`, `int`, `float`, `bool`), stosowanie wartości domyślnych dla parametrów opcjonalnych oraz wykrywanie błędów wywołania (np. niewłaściwa liczba argumentów).
+    * `test_loon_core.py`: weryfikuje reguły semantyczne - lokalną inferencję typów oraz ich "zamrażanie", deklarację i zasięgi zmiennych, ochronę identyfikatorów wbudowanych oraz symbolu `$`, poprawność definiowania i wywoływania funkcji (weryfikacja typów i liczby argumentów, zgodności zwracanych wartości z deklarowanym typem oraz limitów rekurencji).
+    * `test_loon_directory.py`: weryfikuje zachowanie obiektu `Directory` - niemutowalność, właściowości obiektu, normalizacja ścieżek, nawigację metodami `.up()` i `.down()`oraz poprawność działania operacji dyskowych (`.create()`, `.rename()`, `.copy_to()`, `move_to()`, `.delete()`) wraz z wykrywaniem konfliktów oraz błędnych wywołań.
+    * `test_loon_enum.py`: weryfikuję obsługę typów wyliczeniowych - deklarację wyłącznie w zasięgu globalnym, dostęp do wartości przez notację kropkową, poprawne przypisanie wartości oraz wykrywanie redefinicji.
+    * `test_loon_file.py`: weryfikuje zachowanie obiektu `File` - niemutowalność, właściwości obiektu, normalizację ścieżek, 
+    * `test_loon_fileset.py`:
+    * `test_loon_foreach.py`:
+    * `test_loon_fs.py`:
+    * `test_loon_if.py`:
+    * `test_loon_io.py`:
+    * `test_loon_operations.py`:
+    * `test_loon_primitives.py`:
+    * `test_loon_while.py`:
+    * `test_program_listing.py`:
+    * `test_try_catch.py`:
