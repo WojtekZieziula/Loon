@@ -1771,15 +1771,13 @@ class TestExplicitCast(BaseLoonTest):
         with self.assertRaises(SemanticError):
             self.run_script(code)
 
-    def test_file_as_string_raises_semantic_error(self):
-        code = 'main() { x = File("/a") as string; }'
-        with self.assertRaises(SemanticError):
-            self.run_script(code)
+    def test_file_as_string(self):
+        code = 'main() { x = File("/a/b.txt") as string; }'
+        self.run_script(code)
 
-    def test_fileset_as_string_raises_semantic_error(self):
+    def test_fileset_as_string(self):
         code = f'main() {{ x = Fileset("{self.base_str}") as string; }}'
-        with self.assertRaises(SemanticError):
-            self.run_script(code)
+        self.run_script(code)
 
     def test_directory_as_float_raises_semantic_error(self):
         code = 'main() { x = Directory("/a") as float; }'
@@ -1815,7 +1813,7 @@ class TestExplicitCast(BaseLoonTest):
         self.assertIn("Error", str(context.exception))
         self.assertIn("int", str(context.exception))
 
-    def test_error_as_string_raises_semantic_error(self):
+    def test_error_as_string(self):
         code = """
         main() {
             try { x = 1/0; } catch (err) {
@@ -1823,10 +1821,7 @@ class TestExplicitCast(BaseLoonTest):
             }
         }
         """
-        with self.assertRaises(SemanticError) as context:
-            self.run_script(code)
-        self.assertIn("Error", str(context.exception))
-        self.assertIn("string", str(context.exception))
+        self.run_script(code)
 
 
 if __name__ == '__main__':

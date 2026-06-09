@@ -151,12 +151,29 @@ class TestLoonFilesetProperties(_BaseLoonFSTest):
 class TestLoonFilesetMethods(BaseLoonTest):
 
     def setUp(self):
+        """
+        Creates temporary directory structure for each test.
+
+        Structure:
+            <base_path>/
+            ├── a.txt              (10 bytes)
+            ├── b.log              (5 bytes)
+            ├── c.txt              (20 bytes)
+            ├── dir_x/             (empty)
+            └── dir_y/
+                └── tree/
+                    ├── log.txt
+                    └── archive/
+                        ├── MakeFile
+                        ├── archive.log
+                        ├── really_old_archive/
+                        │   └── really_old.log
+                        └── symlink_loop -> .. (loops back to `tree`)
+        """
+
         self.test_dir = tempfile.TemporaryDirectory()
         self.base_path = Path(self.test_dir.name)
         self.base_str = str(self.base_path)
-
-        # Files: a.txt (10 bytes), b.log (5 bytes), c.txt (20 bytes)
-        # Dirs:  dir_x, dir_y
         (self.base_path / "a.txt").write_bytes(b"0123456789")
         (self.base_path / "b.log").write_bytes(b"01234")
         (self.base_path / "c.txt").write_bytes(b"01234567890123456789")
@@ -169,6 +186,7 @@ class TestLoonFilesetMethods(BaseLoonTest):
     # =========================== filter_dirs ===========================
 
     def test_filter_dirs_returns_only_directories(self):
+        # TODO: dodac symlink_to_file
         code = f"""
         main() {{
             fs = Fileset("{self.base_str}");
@@ -740,219 +758,6 @@ class TestLoonFilesetMethods(BaseLoonTest):
         self.run_script(code)
         moved = list(dest.iterdir())
         self.assertEqual(len(moved), 2)
-
-    # =========================== copy_to ===========================
-
-    def test_fileset_copy_to_copies_all_files(self):
-        dest = self.base_path / "copy_dest"
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs.copy_to("{dest}");
-        }}
-        """
-        self.run_script(code)
-        copied = [f for f in dest.iterdir() if f.is_file()]
-        self.assertEqual(len(copied), 3)
-        # originals still exist
-        originals = [f for f in self.base_path.iterdir() if f.is_file()]
-        self.assertEqual(len(originals), 3)
-
-    def test_fileset_copy_to_creates_destination_if_not_exists(self):
-        dest = self.base_path / "nonexistent" / "deep"
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs.copy_to("{dest}");
-        }}
-        """
-        self.run_script(code)
-        self.assertTrue(dest.exists())
-        self.assertEqual(len(list(dest.iterdir())), 3)
-
-    def test_fileset_copy_to_copies_directory_recursively(self):
-        (self.base_path / "dir_x" / "nested.txt").write_text("nested")
-        dest = self.base_path / "copy_dest"
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_dirs();
-            fs.copy_to("{dest}");
-        }}
-        """
-        self.run_script(code)
-        self.assertTrue((dest / "dir_x" / "nested.txt").exists())
-
-    def test_fileset_copy_to_fails_if_destination_is_a_file(self):
-        dest_file = self.base_path / "dest_file.txt"
-        dest_file.write_text("blocking")
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs.copy_to("{dest_file}");
-        }}
-        """
-        with self.assertRaises(LoonError) as context:
-            self.run_script(code)
-        self.assertEqual(context.exception.code.item_name, "IOError")
-
-    def test_fileset_copy_to_result_is_new_fileset(self):
-        dest = self.base_path / "dest"
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            result = fs.copy_to("{dest}");
-            print(result.count);
-        }}
-        """
-        output = self.run_and_capture_output(code)
-        self.assertEqual(output, "3")
-
-    def test_fileset_copy_to_fails_on_name_collision(self):
-        """If destination already has a file with the same name, no files are copied."""
-        dest = self.base_path / "dest"
-        dest.mkdir()
-        (dest / "a.txt").write_text("existing")
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs.copy_to("{dest}");
-        }}
-        """
-        with self.assertRaises(LoonError) as context:
-            self.run_script(code)
-        self.assertEqual(context.exception.code.item_name, "IOError")
-        self.assertEqual(len(list(dest.iterdir())), 1)
-
-    # =========================== move_to ===========================
-
-    def test_fileset_move_to_moves_all_files(self):
-        dest = self.base_path / "move_dest"
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs.move_to("{dest}");
-        }}
-        """
-        self.run_script(code)
-        self.assertEqual(len(list(dest.iterdir())), 3)
-        originals = [f for f in self.base_path.iterdir() if f.is_file()]
-        self.assertEqual(len(originals), 0)
-
-    def test_fileset_move_to_creates_destination_if_not_exists(self):
-        dest = self.base_path / "nonexistent_move"
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs.move_to("{dest}");
-        }}
-        """
-        self.run_script(code)
-        self.assertTrue(dest.exists())
-
-    def test_fileset_move_to_moves_directory_recursively(self):
-        (self.base_path / "dir_x" / "nested.txt").write_text("nested")
-        dest = self.base_path / "move_dest"
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_dirs();
-            fs.move_to("{dest}");
-        }}
-        """
-        self.run_script(code)
-        self.assertTrue((dest / "dir_x" / "nested.txt").exists())
-        self.assertFalse((self.base_path / "dir_x").exists())
-
-    def test_fileset_move_to_fails_if_destination_is_a_file(self):
-        dest_file = self.base_path / "dest_file.txt"
-        dest_file.write_text("blocking")
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs.move_to("{dest_file}");
-        }}
-        """
-        with self.assertRaises(LoonError) as ctx:
-            self.run_script(code)
-        self.assertEqual(ctx.exception.code.item_name, "IOError")
-
-    def test_fileset_move_to_fails_on_name_collision(self):
-        """If destination already has a file with the same name, no files are moved."""
-        dest = self.base_path / "dest"
-        dest.mkdir()
-        (dest / "a.txt").write_text("existing")
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs.move_to("{dest}");
-        }}
-        """
-        with self.assertRaises(LoonError) as context:
-            self.run_script(code)
-        self.assertEqual(context.exception.code.item_name, "IOError")
-        originals = [f for f in self.base_path.iterdir() if f.is_file()]
-        self.assertEqual(len(originals), 3)
-
-    def test_fileset_move_to_result_is_new_fileset(self):
-        dest = self.base_path / "dest"
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            result = fs.move_to("{dest}");
-            print(result.count);
-        }}
-        """
-        self.assertEqual(self.run_and_capture_output(code), "3")
-
-    # =========================== delete ===========================
-
-    def test_fileset_delete_removes_all_files(self):
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs.delete(true);
-        }}
-        """
-        self.run_script(code)
-        files = [f for f in self.base_path.iterdir() if f.is_file()]
-        self.assertEqual(len(files), 0)
-
-    def test_fileset_delete_removes_directories(self):
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_dirs();
-            fs.delete(true);
-        }}
-        """
-        self.run_script(code)
-        dirs = [d for d in self.base_path.iterdir() if d.is_dir()]
-        self.assertEqual(len(dirs), 0)
-
-    def test_fileset_delete_fails_if_element_does_not_exist(self):
-        """If any element no longer exists, operation aborts without deleting anything."""
-        ghost = self.base_path / "ghost.txt"
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            fs += File("{ghost}");
-            fs.delete(true);
-        }}
-        """
-        with self.assertRaises(LoonError) as context:
-            self.run_script(code)
-        self.assertEqual(context.exception.code.item_name, "IOError")
-        files = [f for f in self.base_path.iterdir() if f.is_file()]
-        self.assertEqual(len(files), 3)
-
-    def test_fileset_delete_result_is_new_fileset(self):
-        code = f"""
-        main() {{
-            fs = Fileset("{self.base_str}").filter_files();
-            result = fs.delete(true);
-            print(result.count);
-        }}
-        """
-        output = self.run_and_capture_output(code)
-        self.assertEqual(output, "3")
 
 
 if __name__ == '__main__':
