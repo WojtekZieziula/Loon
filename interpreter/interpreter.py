@@ -12,7 +12,7 @@ from interpreter.operator_evaluator import (
     less_than, less_than_or_equal, greater_than, greater_than_or_equal,
 )
 from interpreter.type_system import type_of, type_name, matches_type, require_type, implicit_bool, cast
-from interpreter.loon_types import LoonObject, LoonEnum, LoonError
+from interpreter.loon_types import LoonObject, LoonEnum, LoonEnumItem, LoonError
 from interpreter.exceptions import SemanticError
 from interpreter.builtins import BuiltInFunctionNode, register_standard_library, PROTECTED_BUILTIN_NAMES
 
@@ -327,6 +327,12 @@ class InterpreterVisitor(Visitor):
                         catch_block.position,
                     )
             else:
+                error_enum = self.environment.get("Error")
+                if catch_block.error_alias not in error_enum.items:
+                    raise SemanticError(
+                        f"'{catch_block.error_alias}' is not a built-in error code.",
+                        catch_block.position,
+                    )
                 if catch_block.error_alias in seen_aliases:
                     raise SemanticError(
                         f"Duplicate error code '{catch_block.error_alias}' in 'catch' blocks.",
